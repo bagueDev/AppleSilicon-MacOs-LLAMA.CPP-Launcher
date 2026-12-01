@@ -2,6 +2,8 @@
 
 <div align="center">
 
+<img src="screenshots/icon.png" alt="App-Icon: Lama auf einem Apple-Silicon-Chip, by bagueDev" width="160">
+
 ![macOS ARM](https://img.shields.io/badge/macOS-Apple_Silicon_M1–M6-silver?style=flat-square&logo=apple&logoColor=white)
 ![LLAMA.cpp](https://img.shields.io/badge/LLAMA.cpp-Metal-orange?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square)
