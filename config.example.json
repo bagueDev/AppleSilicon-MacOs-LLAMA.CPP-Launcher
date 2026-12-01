@@ -1,0 +1,7 @@
+{
+  "llama_server": "~/Downloads/llama_global/llama-b12032/llama-server",
+  "models_dir": ["~/AI_Models", "/Volumes/DeineSSD/AI_Models"],
+  "server_host": "0.0.0.0",
+  "launcher_port": 9999,
+  "server_port": 8080
+}

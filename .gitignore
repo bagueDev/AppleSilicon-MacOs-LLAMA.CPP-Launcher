@@ -1,0 +1,11 @@
+# Positivliste: alles ignorieren, nur Launcher-Dateien freigeben.
+# Hier liegen auch MCP-Server, venv, Logs und config.json (mit API-Key) – die gehören NICHT ins Repo.
+*
+!.gitignore
+!bagueDEV_Launcher.py
+!config.example.json
+!gemma_fixed.jinja
+!gptoss_fixed.jinja
+!qwen_fixed.jinja
+!setup_sensors.sh
+!LICENSE
