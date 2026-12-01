@@ -10,3 +10,6 @@
 !setup_sensors.sh
 !LICENSE
 !README.md
+!screenshots/
+screenshots/*
+!screenshots/launcher.png

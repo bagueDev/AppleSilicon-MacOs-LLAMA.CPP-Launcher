@@ -12,6 +12,8 @@
 
 </div>
 
+<p align="center"><img src="screenshots/launcher.png" alt="bagueDev Community Launcher: aufklappbare Abschnitte mit Zusammenfassung und Speicher-Prognose" width="720"></p>
+
 ---
 
 ## Worum geht's?
