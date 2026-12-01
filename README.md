@@ -78,6 +78,10 @@ Läuft der Server, zeigt die Leiste unten grün „Laeuft“ mit Port und Modell
 
 <p align="center"><img src="screenshots/running.png" alt="Aktionsleiste nach dem Start: Status Laeuft, Speicher-Prognose, Knöpfe Starten, Stoppen, Chat und Llama" width="720"></p>
 
+„Chat →“ öffnet den Chat: Antworten kommen gestreamt, rechts sitzen Token-Monitor, Sensoren, System-Prompt und die Verbindungsdaten für Continue.dev. Unten gibt es Export als Markdown und Sprachausgabe mit macOS-Stimmen.
+
+<p align="center"><img src="screenshots/chat.png" alt="bagueDev Chat mit gestreamter Antwort, Token-Monitor und Sensoren in der Seitenleiste" width="900"></p>
+
 ## Konfiguration (`config.json`)
 
 | Schlüssel | Bedeutung | Standard |
