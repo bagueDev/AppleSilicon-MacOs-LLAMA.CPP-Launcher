@@ -2033,7 +2033,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') hideAbout();
     <div class="modal-section">Frameworks</div>
     <div class="modal-grid">
       <span class="cat">Inference</span><span class="val">llama.cpp · Metal</span>
-      <span class="cat">GPU</span><span class="val">Apple Silicon (M1–M4) · Unified Memory</span>
+      <span class="cat">GPU</span><span class="val">Apple Silicon (M1–M6) · Unified Memory</span>
       <span class="cat">Server</span><span class="val">Python http.server (nur Standardbibliothek)</span>
       <span class="cat">Sprache</span><span class="val">macOS say (offline)</span>
       <span class="cat">Basis</span><span class="val">bagueDev Community Launcher (V.I.N.CENT)</span>
@@ -2713,7 +2713,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') hideAbout();
     <div class="modal-section">Frameworks</div>
     <div class="modal-grid">
       <span class="cat">Inference</span><span class="val">llama.cpp · Metal</span>
-      <span class="cat">GPU</span><span class="val">Apple Silicon (M1–M4) · Unified Memory</span>
+      <span class="cat">GPU</span><span class="val">Apple Silicon (M1–M6) · Unified Memory</span>
       <span class="cat">Server</span><span class="val">Python http.server (nur Standardbibliothek)</span>
       <span class="cat">Sprache</span><span class="val">macOS say (offline)</span>
       <span class="cat">Basis</span><span class="val">bagueDev Community Launcher (V.I.N.CENT)</span>
@@ -3334,7 +3334,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
 def main():
     import platform
     if sys.platform != "darwin" or platform.machine() != "arm64":
-        sys.exit("Diese Version ist für macOS auf Apple Silicon (M1–M4). "
+        sys.exit("Diese Version ist für macOS auf Apple Silicon (M1–M6). "
                  "Für Intel-Macs mit AMD-eGPU: https://github.com/bagueDev/Vega56-64-MacOs-LLAMA.CPP-Launcher")
     print(f"bagueDev Community Launcher for macOS ARM v{VERSION}  ->  http://localhost:{LAUNCHER_PORT}")
     print(f"Modelle:      {', '.join(models_dirs)}")
