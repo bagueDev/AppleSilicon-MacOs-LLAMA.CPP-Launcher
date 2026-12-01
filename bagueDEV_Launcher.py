@@ -14,6 +14,7 @@ import json
 import os
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import threading
@@ -164,6 +165,7 @@ def _cors_headers(handler):
         handler.send_header("Vary", "Origin")
 
 server_process = None
+_current_model = ""
 proc_lock = threading.Lock()
 # Server-Log: ein Reader-Thread leert stderr laufend (sonst blockiert llama-server,
 # sobald der Pipe-Puffer voll ist); /api/status liefert die neuen Zeilen aus.
@@ -197,6 +199,48 @@ def _stop_process(proc, timeout=5):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait()
+
+
+def foreign_llama_server(port):
+    """llama-server auf dem Port, der nicht von diesem Launcher gestartet wurde (z. B. verwaist, weil
+    der Launcher hart beendet wurde): {'pid': …, 'model': 'datei.gguf'} oder None."""
+    try:
+        pids = subprocess.run(["lsof", "-tnP", f"-iTCP:{port}", "-sTCP:LISTEN"],
+                              capture_output=True, text=True, timeout=3).stdout.split()
+    except Exception:
+        return None
+    for pid in pids:
+        try:
+            cmd = subprocess.run(["ps", "-o", "command=", "-p", pid],
+                                 capture_output=True, text=True, timeout=3).stdout.strip()
+        except Exception:
+            continue
+        args = cmd.split()
+        if not args or os.path.basename(args[0]) != "llama-server":
+            continue
+        model = ""
+        m = re.search(r"(?:^|\s)(?:-m|--model)\s+(.+?\.gguf)(?=\s+-|$)", cmd)
+        if m:
+            model = os.path.basename(m.group(1))
+        elif "--models-dir" in args:
+            model = "Router-Modus"
+        return {"pid": int(pid), "model": model}
+    return None
+
+
+def stop_foreign(pid, timeout=5):
+    """Fremden llama-server beenden (nur nach Prüfung durch foreign_llama_server)."""
+    try:
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(timeout * 10):
+            time.sleep(0.1)
+            os.kill(pid, 0)
+        os.kill(pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        return False
+    return True
 
 
 # ── Apple Silicon: Metal-GPU und Sensoren ────────────────────
@@ -2017,7 +2061,7 @@ HTML_CHAT = r"""<!DOCTYPE html>
   body {
     background: var(--bg);color: var(--text);font-family: var(--mono);
     height: 100vh;display: grid;
-    grid-template-rows: auto 1fr auto;grid-template-columns: 1fr 280px;
+    grid-template-rows: auto 1fr auto;grid-template-columns: 1fr 339px;
     grid-template-areas: "header header" "chat sidebar" "input sidebar";
     overflow: hidden;
   }
@@ -2061,6 +2105,18 @@ HTML_CHAT = r"""<!DOCTYPE html>
   .btn-clear { background: transparent;color: var(--muted);border: 1px solid var(--border);font-family: var(--mono);font-weight: 400;font-size: .75rem; }
   aside { grid-area: sidebar;border-left: 1px solid var(--border);background: var(--surface);padding: 20px 16px;overflow-y: auto;display: flex;flex-direction: column;gap: 20px;scrollbar-width: thin;scrollbar-color: var(--border) transparent; }
   .section-title { font-family: var(--sans);font-size: .65rem;text-transform: uppercase;letter-spacing: .12em;color: var(--muted);margin-bottom: 10px; }
+  /* Aufklappbare Abschnitte in der Seitenleiste */
+  aside { gap: 6px !important; }
+  .side-sec { border: 1px solid var(--border);border-radius: 8px;background: var(--bg); }
+  .side-sec > summary { list-style: none;cursor: pointer;display: flex;align-items: center;gap: 8px;padding: 10px 12px;user-select: none; }
+  .side-sec > summary::-webkit-details-marker { display: none; }
+  .side-sec > summary::before { content: '▸';color: var(--muted);font-size: .7rem;transition: transform .15s; }
+  .side-sec[open] > summary::before { transform: rotate(90deg); }
+  .side-sec > summary .section-title { margin: 0;flex-shrink: 0; }
+  .side-sec > summary:hover .section-title { color: var(--text); }
+  .side-sum { flex: 1;min-width: 0;text-align: right;font-size: .65rem;color: var(--text);opacity: .7;overflow: hidden;text-overflow: ellipsis;white-space: nowrap; }
+  .side-sec[open] .side-sum { opacity: .35; }
+  .side-sec > :not(summary) { margin: 0 12px 12px; }
   .stat-grid { display: grid;grid-template-columns: 1fr 1fr;gap: 8px; }
   .stat-card { background: var(--bg);border: 1px solid var(--border);border-radius: 6px;padding: 10px 12px; }
   .stat-label { font-size: .6rem;color: var(--muted);text-transform: uppercase;letter-spacing: .08em;margin-bottom: 4px; }
@@ -2140,8 +2196,8 @@ HTML_CHAT = r"""<!DOCTYPE html>
 <a id="ttsDl" class="btn-clear" style="display:none;" download="tts.wav">WAV</a>
 
 <aside>
-  <div>
-    <div class="section-title">Token Monitor</div>
+  <details class="side-sec" data-key="tokens" open>
+    <summary><span class="section-title">Token Monitor</span><span class="side-sum" id="sumTokens"></span></summary>
     <div class="stat-grid">
       <div class="stat-card"><div class="stat-label">Tokens/s</div><div class="stat-value green" id="statTps">&#8212;</div></div>
       <div class="stat-card"><div class="stat-label">Gesamt</div><div class="stat-value orange" id="statTotal">0</div></div>
@@ -2156,23 +2212,10 @@ HTML_CHAT = r"""<!DOCTYPE html>
         <div class="token-bar"><div class="token-bar-fill" id="ctxBar"></div></div>
       </div>
     </div>
-  </div>
+  </details>
 
-  <div>
-    <div class="section-title">System Prompt</div>
-    <textarea class="sysprompt" id="sysprompt" placeholder="Optional: Rolle / Anweisung..."></textarea>
-  </div>
-
-  <div>
-    <div class="section-title">Continue.dev</div>
-    <div class="api-block">
-      <div class="api-url" id="apiUrl">&#8212;</div>
-      <div class="api-snippet" id="apiSnippet">Verbinde zuerst...</div>
-    </div>
-  </div>
-
-  <div>
-    <div class="section-title">Sensoren</div>
+  <details class="side-sec" data-key="sensors" open>
+    <summary><span class="section-title">Sensoren</span><span class="side-sum" id="sumSensors"></span></summary>
     <div class="sensor-grid" id="sensors">
       <div class="sensor-card"><div class="sensor-label">CPU Last</div><div class="sensor-value" id="senCpu">--</div></div>
       <div class="sensor-card"><div class="sensor-label">GPU Last</div><div class="sensor-value" id="senGpu">--</div></div>
@@ -2185,10 +2228,23 @@ HTML_CHAT = r"""<!DOCTYPE html>
       <div class="sensor-card"><div class="sensor-label" title="Noch verfügbarer Arbeitsspeicher">RAM frei</div><div class="sensor-value" id="senRam">--</div></div>
       <div class="sensor-card"><div class="sensor-label" title="Speicher von llama-server inkl. eingeblendeter Modelldatei">RAM Modell</div><div class="sensor-value" id="senRamLlama">--</div></div>
     </div>
-  </div>
+  </details>
 
-  <div>
-    <div class="section-title">Dev Notes</div>
+  <details class="side-sec" data-key="sysprompt">
+    <summary><span class="section-title">System Prompt</span><span class="side-sum" id="sumSys"></span></summary>
+    <textarea class="sysprompt" id="sysprompt" placeholder="Optional: Rolle / Anweisung..."></textarea>
+  </details>
+
+  <details class="side-sec" data-key="continue">
+    <summary><span class="section-title">Continue.dev</span><span class="side-sum" id="sumApi"></span></summary>
+    <div class="api-block">
+      <div class="api-url" id="apiUrl">&#8212;</div>
+      <div class="api-snippet" id="apiSnippet">Verbinde zuerst...</div>
+    </div>
+  </details>
+
+  <details class="side-sec" data-key="devnotes">
+    <summary><span class="section-title">Dev Notes</span><span class="side-sum" id="sumDev"></span></summary>
     <div class="dev-links">
       <a class="dev-link" href="https://github.com/bagueDev" target="_blank" rel="noopener">
         <svg class="dev-icon" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
@@ -2199,10 +2255,34 @@ HTML_CHAT = r"""<!DOCTYPE html>
         <span>youtube.com/@bagueDev</span>
       </a>
     </div>
-  </div>
+  </details>
 </aside>
 
 <script>
+  // ── Seitenleiste: Auf/Zu merken, Zusammenfassung im Kopf ──
+  document.querySelectorAll('details.side-sec[data-key]').forEach(d => {
+    const saved = localStorage.getItem('side:' + d.dataset.key);
+    if (saved !== null) d.open = saved === '1';
+    d.addEventListener('toggle', () => localStorage.setItem('side:' + d.dataset.key, d.open ? '1' : '0'));
+  });
+  function sideSummaries() {
+    const t = id => (document.getElementById(id) || {}).textContent || '';
+    const set = (id, txt) => { const el = document.getElementById(id); if (el && el.textContent !== txt) { el.textContent = txt; el.title = txt; } };
+    const tps = t('statTps').trim();
+    set('sumTokens', (tps && tps !== '\u2014' ? tps + ' t/s · ' : '') + t('ctxUsed'));
+    const sp = (document.getElementById('sysprompt') || {}).value || '';
+    set('sumSys', sp.trim() ? sp.trim().replace(/\s+/g, ' ') : 'leer');
+    const api = t('apiUrl').trim();
+    set('sumApi', api && api !== '\u2014' ? api.replace(/^https?:\/\//, '') : 'nicht verbunden');
+    const parts = [];
+    if (t('senCpu') !== '--') parts.push('CPU ' + t('senCpu'));
+    if (t('senGpu') !== '--') parts.push('GPU ' + t('senGpu'));
+    if (t('senPkg') !== '--') parts.push(t('senPkg'));
+    set('sumSensors', parts.join(' · ') || '--');
+    set('sumDev', 'GitHub · YouTube');
+  }
+  setInterval(sideSummaries, 1000);
+  document.addEventListener('input', sideSummaries);
   // llama-server erlaubt per --cors-origins nur http://localhost:<Launcher-Port> – über 127.0.0.1 geöffnet umleiten
   if (location.hostname === '127.0.0.1') location.replace(location.href.replace('//127.0.0.1', '//localhost'));
   const params = new URLSearchParams(window.location.search);
@@ -2643,11 +2723,9 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') hideAbout();
 </body>
 </html>"""
 
-
 # Alte Launcher-Werte auf gültige llama.cpp-Namen abbilden ("draft"/"ngram" kennt llama-server nicht
 # und bricht mit "unknown speculative type" ab).
 SPEC_ALIASES = {"draft": "draft-simple", "ngram": "ngram-simple"}
-
 
 def _generate_modelfile_ini(preset_path, models_dir, body):
     """Generiert eine modelfile.ini aus aktuellen Einstellungen für Router-Modus."""
@@ -2868,10 +2946,16 @@ class Handler(http.server.BaseHTTPRequestHandler):
             while log_pending and len(lines) < 50:
                 lines.append(log_pending.popleft())
             log_line = "\n".join(lines)
+            model = ("Router-Modus" if running and globals().get("_router_mode", False)
+                     else (_current_model if running else ""))
+            foreign = None if running else foreign_llama_server(SERVER_PORT)
+            if foreign:
+                running, model = True, (foreign["model"] or "llama-server") + " (extern)"
             self.send_json({
                 "running": running,
                 "port": SERVER_PORT,
-                "model": "Router-Modus" if running and globals().get("_router_mode", False) else (Path(models_dirs[0]).name if running and models_dirs else ""),
+                "model": model,
+                "external": bool(foreign),
                 "log_line": log_line,
             })
 
@@ -2907,7 +2991,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
-        global server_process, SERVER_PORT, models_dirs
+        global server_process, SERVER_PORT, models_dirs, _current_model
 
         if self.path.startswith("/api/"):
             if not _is_origin_allowed(self):
@@ -2931,6 +3015,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with proc_lock:
                 _stop_process(server_process)
             SERVER_PORT = body.get("port", 8080)
+            foreign = foreign_llama_server(SERVER_PORT)
+            if foreign:
+                stop_foreign(foreign["pid"])
             cache_type_k = body.get("cache_type_k", "q4_0")
             cache_type_v = body.get("cache_type_v", "q4_0")
             # Gemma (auch Finetunes wie Nemotron-E4B) liefert mit quantisiertem KV-Cache
@@ -3128,6 +3215,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                         stderr=subprocess.PIPE,
                         cwd=build["root"] if os.path.isdir(build["root"]) else None,
                     )
+                _current_model = Path(body.get("model", "")).name
                 threading.Thread(target=_drain_stderr, args=(server_process,), daemon=True).start()
                 self.send_json({"ok": True, "gpu": gpu_available})
             except Exception as e:
@@ -3137,6 +3225,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             with proc_lock:
                 _stop_process(server_process)
             globals()["_router_mode"] = False
+            # llama-server, den ein früherer Launcher hinterlassen hat, ebenfalls beenden
+            foreign = foreign_llama_server(SERVER_PORT)
+            if foreign and not stop_foreign(foreign["pid"]):
+                self.send_json({"ok": False, "error": "Fremder llama-server (PID %d) konnte nicht beendet werden"
+                                                      % foreign["pid"]})
+                return
             self.send_json({"ok": True})
 
         elif self.path == "/api/model-info":
@@ -3237,7 +3331,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.send_header("Access-Control-Allow-Headers", "Content-Type")
         self.end_headers()
 
-
 def main():
     import platform
     if sys.platform != "darwin" or platform.machine() != "arm64":
@@ -3260,6 +3353,12 @@ def main():
 
     httpd = http.server.HTTPServer(("localhost", LAUNCHER_PORT), Handler)
 
+    def _on_signal(signum, frame):
+        raise KeyboardInterrupt
+    # kill / Terminal-Fenster schließen: wie Ctrl+C, damit llama-server nicht verwaist weiterläuft
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGHUP, _on_signal)
+
     def open_browser():
         import time
         time.sleep(0.8)
@@ -3273,7 +3372,6 @@ def main():
         print("\nBeende...")
         _stop_process(server_process)
         httpd.server_close()
-
 
 if __name__ == "__main__":
     main()
