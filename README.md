@@ -2,7 +2,7 @@
 
 <div align="center">
 
-![macOS ARM](https://img.shields.io/badge/macOS-Apple_Silicon_M1–M4-silver?style=flat-square&logo=apple&logoColor=white)
+![macOS ARM](https://img.shields.io/badge/macOS-Apple_Silicon_M1–M6-silver?style=flat-square&logo=apple&logoColor=white)
 ![LLAMA.cpp](https://img.shields.io/badge/LLAMA.cpp-Metal-orange?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
@@ -41,7 +41,7 @@ Dieser Launcher ist der Apple-Silicon-Port des [Vega56/64 LLAMA.CPP Launchers](h
 
 ### 1. Voraussetzungen
 
-- Mac mit Apple Silicon (M1, M2, M3, M4)
+- Mac mit Apple Silicon (M1 bis M6)
 - Python 3.10 oder neuer (`python3 --version`)
 - llama.cpp für macOS arm64
 
