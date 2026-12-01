@@ -57,8 +57,8 @@ xattr -dr com.apple.quarantine ~/Downloads/llama_global/llama-b12032
 ### 3. Launcher holen und einrichten
 
 ```bash
-git clone https://github.com/bagueDev/<repo>.git
-cd <repo>
+git clone https://github.com/bagueDev/AppleSilicon-MacOs-LLAMA.CPP-Launcher.git
+cd AppleSilicon-MacOs-LLAMA.CPP-Launcher
 cp config.example.json config.json    # Pfade anpassen, siehe unten
 ./setup_sensors.sh                    # optional: Leistungswerte ohne Passwort
 ```
