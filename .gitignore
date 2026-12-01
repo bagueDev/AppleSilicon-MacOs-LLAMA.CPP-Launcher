@@ -16,3 +16,4 @@ screenshots/*
 !screenshots/running.png
 !screenshots/chat-tokens.png
 !screenshots/chat-sensoren.png
+!screenshots/gpu.png

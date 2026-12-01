@@ -102,6 +102,10 @@ CPU und GPU teilen sich denselben Arbeitsspeicher. macOS erlaubt der GPU davon n
 - **GPU-Anteil** gegen das Metal-Limit
 - **Gesamtbedarf** (GPU + CPU) gegen den Arbeitsspeicher
 
+Wie viel das bei dir ist, zeigt der Launcher gleich oben im Abschnitt „GPU“, zusammen mit den Performance- und Effizienzkernen der CPU:
+
+<p align="center"><img src="screenshots/gpu.png" alt="GPU-Abschnitt: Apple M4, Metal, GPU darf 11,8 GB von 16 GB Unified Memory nutzen, 4 P- und 6 E-Kerne, Sensoren aktiv" width="720"></p>
+
 „✕ Passt nicht“ kommt nur, wenn das Metal-Limit oder der physische RAM (abzüglich 3 GB für macOS) überschritten wird. Reicht nur der *gerade freie* RAM nicht, steht dort „⚠ Knapp“: macOS komprimiert dann andere Apps oder lagert sie aus. Das funktioniert, kann aber bremsen. Ein laufendes Modell wird eingerechnet, weil es beim Start eines neuen beendet wird.
 
 Das Metal-Limit lässt sich bis zum nächsten Neustart anheben (auf eigenes Risiko, macOS braucht selbst Speicher):
