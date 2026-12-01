@@ -14,3 +14,5 @@
 screenshots/*
 !screenshots/launcher.png
 !screenshots/running.png
+!screenshots/chat-tokens.png
+!screenshots/chat-sensoren.png

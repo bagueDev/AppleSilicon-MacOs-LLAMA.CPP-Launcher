@@ -124,6 +124,13 @@ Standard `auto`. Auf Metal ist Flash Attention schnell und spart Speicher. Wird 
 
 ## Sensoren
 
+<table align="center"><tr>
+<td align="center"><img src="screenshots/chat-tokens.png" alt="Token-Monitor im Chat: Tokens pro Sekunde, Prompt, Antwort, Zeit und Kontext-Auslastung" width="340"><br><sub>Token-Monitor</sub></td>
+<td align="center"><img src="screenshots/chat-sensoren.png" alt="Sensoren im Chat: CPU- und GPU-Last, Leistung in Watt, Thermal, GPU-Speicher, GPU-Takt und RAM" width="340"><br><sub>Sensoren</sub></td>
+</tr></table>
+
+Beides steht in der Seitenleiste des Chats und lässt sich aufklappen. Zugeklappt zeigt der Kopf die wichtigsten Werte.
+
 | Wert | Quelle | sudo nötig? |
 |---|---|---|
 | CPU-Last, RAM, RAM des Modells | `vm_stat`, `ps`, Load Average | nein |
