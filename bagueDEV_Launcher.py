@@ -881,6 +881,35 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
   .modal-grid{display:grid;grid-template-columns:auto 1fr;gap:4px 16px;font-size:.72rem;line-height:1.8;}
   .modal-grid .cat{color:var(--muted);white-space:nowrap;}
   .modal-grid .val{color:var(--text);}
+
+  /* Aufklappbare Abschnitte */
+  details.sec{padding:0;margin-bottom:10px;}
+  details.sec>summary{list-style:none;cursor:pointer;display:flex;align-items:center;gap:10px;
+                      padding:15px 22px;user-select:none;border-radius:10px;}
+  details.sec>summary::-webkit-details-marker{display:none;}
+  details.sec>summary::before{content:'▸';color:var(--muted);font-size:.75rem;transition:transform .15s;}
+  details.sec[open]>summary::before{transform:rotate(90deg);}
+  details.sec>summary:hover{background:rgba(255,255,255,.02);}
+  details.sec>summary:hover .section-title{color:var(--text);}
+  details.sec>summary .section-title{margin:0;flex-shrink:0;}
+  .sec-sum{flex:1;min-width:0;text-align:right;font-size:.7rem;color:var(--text);opacity:.7;
+           overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  details.sec[open] .sec-sum{opacity:.4;}
+  .sec-body{padding:2px 22px 20px;}
+  .sec-body>.options{margin-top:0;}
+
+  /* Aktionsleiste unten */
+  .action-bar{position:sticky;bottom:12px;z-index:50;width:100%;max-width:640px;margin-top:6px;
+              background:var(--surface);border:1px solid var(--border);border-radius:10px;
+              padding:12px 16px;box-shadow:0 10px 30px rgba(0,0,0,.7);}
+  .action-top{display:flex;align-items:center;gap:10px;min-width:0;}
+  .action-top .status-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;}
+  .action-bar .btn-row{margin-top:10px;}
+  .fit-pill{font-size:.68rem;padding:3px 10px;border-radius:999px;border:1px solid var(--border);
+            background:var(--bg);color:var(--muted);cursor:pointer;white-space:nowrap;flex-shrink:0;}
+  .fit-pill.ok{color:var(--green);border-color:rgba(0,229,160,.35);}
+  .fit-pill.warn{color:#f2b33d;border-color:rgba(242,179,61,.4);}
+  .fit-pill.fail{color:#ff5c5c;border-color:rgba(255,92,92,.4);}
 </style>
 </head>
 <body>
@@ -893,8 +922,9 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
 </div>
 
 <!-- GPU (Metal) -->
-<div class="card">
-  <div class="section-title">GPU · Apple Silicon</div>
+<details class="card sec" data-key="gpu">
+  <summary><span class="section-title">GPU · Apple Silicon</span><span class="sec-sum" id="sumGpu">Prüfe …</span></summary>
+  <div class="sec-body">
   <div class="egpu-panel">
     <div class="dot" id="egpuDot"></div>
     <div class="egpu-label" id="egpuLabel">Prüfe...</div>
@@ -902,18 +932,21 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
   <div class="egpu-gpu" id="egpuGpu">GPU wird gesucht...</div>
   <div class="egpu-warn" id="egpuWarn">⚠ Keine Leistungswerte (Watt, Thermal) – einmalig <code>./setup_sensors.sh</code>
     ausführen, damit <code>powermetrics</code> ohne Passwort läuft.</div>
-</div>
+  </div>
+</details>
 
 <!-- MODELL-VERZEICHNISSE -->
-<div class="card">
-  <div class="section-title">Modell-Verzeichnisse</div>
+<details class="card sec" data-key="dirs">
+  <summary><span class="section-title">Modell-Verzeichnisse</span><span class="sec-sum" id="sumDirs"></span></summary>
+  <div class="sec-body">
   <div class="dir-list" id="dirList"></div>
   <div class="dir-add-row">
     <input class="dir-input" id="dirInput" placeholder="/Pfad/zu/gguf/Ordner" />
     <button class="btn-browse" onclick="openBrowse(document.getElementById('dirInput').value.trim())">&#128193; Durchsuchen</button>
     <button class="btn-add" onclick="addDir()">+ Hinzufügen</button>
   </div>
-</div>
+  </div>
+</details>
 
 <!-- ORDNER-BROWSER (Overlay) -->
 <div class="browse-overlay" id="browseOverlay" onclick="if(event.target===this)closeBrowse()">
@@ -933,12 +966,19 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
   </div>
 </div>
 
-<!-- MODELL PICKER -->
-<div class="card">
-  <div class="section-title">Modell wählen</div>
+<!-- MODELL -->
+<details class="card sec" data-key="model" open>
+  <summary><span class="section-title">Modell</span><span class="sec-sum" id="sumModel">kein Modell gewählt</span></summary>
+  <div class="sec-body">
   <div class="model-list" id="modelList">
     <div class="no-models">Lade Modelle...</div>
   </div>
+  </div>
+</details>
+
+<details class="card sec" data-key="basis" open>
+  <summary><span class="section-title">Basis</span><span class="sec-sum" id="sumBasis"></span></summary>
+  <div class="sec-body">
   <div class="options">
     <div class="opt-group">
       <div class="opt-label">Kontext</div>
@@ -951,18 +991,6 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
     <div class="opt-group">
       <div class="opt-label">GPU Layers</div>
       <input class="opt-input" id="ngl" value="99" type="number">
-    </div>
-    <div class="opt-group">
-      <div class="opt-label">Port</div>
-      <input class="opt-input" id="port" value="8080" type="number">
-    </div>
-    <div class="opt-group">
-      <div class="opt-label" title="Textgenerierung auf der CPU – Standard: Performance-Kerne (E-Kerne bremsen). Bei vollem Metal-Offload kaum relevant.">Threads</div>
-      <input class="opt-input" id="threads" value="__THREADS__" type="number">
-    </div>
-    <div class="opt-group">
-      <div class="opt-label" title="Prompt-Verarbeitung auf der CPU – Standard: Performance-Kerne">Threads Batch</div>
-      <input class="opt-input" id="threadsBatch" value="__THREADS_BATCH__" type="number">
     </div>
     <div class="opt-group">
       <div class="opt-label">Cache K</div>
@@ -983,18 +1011,6 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
       </select>
     </div>
     <div class="opt-group">
-      <div class="opt-label">Batch</div>
-      <input class="opt-input" id="batchSize" value="512" type="number" step="32">
-    </div>
-    <div class="opt-group">
-      <div class="opt-label" title="Standard 512: schnelle Prompt-Verarbeitung auf Metal. Kleiner nur, wenn der Speicher knapp wird.">U-Batch</div>
-      <input class="opt-input" id="ubatchSize" value="512" type="number" step="8">
-    </div>
-    <div class="opt-group">
-      <div class="opt-label">Max Tokens</div>
-      <input class="opt-input" id="maxTokens" value="2048" type="number" step="512">
-    </div>
-    <div class="opt-group">
       <div class="opt-label" title="Standard auto: Auf Metal ist Flash Attention schnell und spart Speicher. Bei aus setzt der Launcher einen quantisierten Cache V auf f16.">Flash Attn</div>
       <select class="opt-input" id="flashAttn" style="cursor:pointer;">
         <option value="auto" selected>auto</option>
@@ -1002,13 +1018,18 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
         <option value="off">aus</option>
       </select>
     </div>
-    <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;">
-      <input type="checkbox" id="mcpProxy" style="width:16px;height:16px;cursor:pointer;">
-      <span style="font-size:0.7rem;color:var(--muted);">MCP Proxy</span>
+    <div class="opt-group">
+      <div class="opt-label">Max Tokens</div>
+      <input class="opt-input" id="maxTokens" value="2048" type="number" step="512">
     </div>
-    <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;">
-      <input type="checkbox" id="useJinja" checked style="width:16px;height:16px;cursor:pointer;">
-      <span style="font-size:0.7rem;color:var(--muted);">Jinja</span>
+    <div class="opt-group">
+      <div class="opt-label">Reasoning</div>
+      <select class="opt-input" id="reasoning" style="cursor:pointer;">
+        <option value="deepseek" selected>deepseek</option>
+        <option value="auto">auto</option>
+        <option value="deepseek-legacy">deepseek-legacy</option>
+        <option value="none">none</option>
+      </select>
     </div>
     <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;grid-column:1/-1;flex-wrap:wrap;">
       <input type="radio" name="chatTemplate" id="ctDefault" value="" checked style="width:16px;height:16px;cursor:pointer;">
@@ -1021,9 +1042,53 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
       <span style="font-size:0.7rem;color:var(--muted);">GPT-OSS FIX</span>
       <div class="gguf-hint" id="ctHint" style="flex-basis:100%;margin-top:0;"></div>
     </div>
+  </div>
+  </div>
+</details>
+
+<details class="card sec" data-key="adv">
+  <summary><span class="section-title">Erweitert</span><span class="sec-sum" id="sumAdv"></span></summary>
+  <div class="sec-body">
+  <div class="options">
+    <div class="opt-group">
+      <div class="opt-label">Port</div>
+      <input class="opt-input" id="port" value="8080" type="number">
+    </div>
+    <div class="opt-group">
+      <div class="opt-label" title="Textgenerierung auf der CPU – Standard: Performance-Kerne (E-Kerne bremsen). Bei vollem Metal-Offload kaum relevant.">Threads</div>
+      <input class="opt-input" id="threads" value="__THREADS__" type="number">
+    </div>
+    <div class="opt-group">
+      <div class="opt-label" title="Prompt-Verarbeitung auf der CPU – Standard: Performance-Kerne">Threads Batch</div>
+      <input class="opt-input" id="threadsBatch" value="__THREADS_BATCH__" type="number">
+    </div>
+    <div class="opt-group">
+      <div class="opt-label">Batch</div>
+      <input class="opt-input" id="batchSize" value="512" type="number" step="32">
+    </div>
+    <div class="opt-group">
+      <div class="opt-label" title="Standard 512: schnelle Prompt-Verarbeitung auf Metal. Kleiner nur, wenn der Speicher knapp wird.">U-Batch</div>
+      <input class="opt-input" id="ubatchSize" value="512" type="number" step="8">
+    </div>
+    <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;">
+      <input type="checkbox" id="mcpProxy" style="width:16px;height:16px;cursor:pointer;">
+      <span style="font-size:0.7rem;color:var(--muted);">MCP Proxy</span>
+    </div>
+    <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;">
+      <input type="checkbox" id="useJinja" checked style="width:16px;height:16px;cursor:pointer;">
+      <span style="font-size:0.7rem;color:var(--muted);">Jinja</span>
+    </div>
+  </div>
+  </div>
+</details>
+
+<details class="card sec" data-key="spec">
+  <summary><span class="section-title">Speculative · MoE · Router</span><span class="sec-sum" id="sumSpec"></span></summary>
+  <div class="sec-body">
+  <div class="options">
     <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;flex-wrap:wrap;">
       <div class="opt-label" style="margin:0;">Speculative Decoding</div>
-      <select class="opt-input" id="specType" style="width:130px;padding:4px 6px;">
+      <select class="opt-input" id="specType" style="width:210px;padding:4px 6px;">
         <option value="none">Aus (kein Spec)</option>
         <option value="draft-mtp">MTP (draft-mtp)</option>
         <option value="draft-simple">Draft-Modell (draft-simple)</option>
@@ -1033,8 +1098,8 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
       <input class="opt-input" id="specDraftNMax" value="4" type="number" min="1" max="16" style="width:50px;padding:4px 6px;" title="Anzahl Draft-Tokens">
     </div>
     <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;flex-wrap:wrap;">
-      <input type="checkbox" id="cpuMoe" checked style="width:16px;height:16px;cursor:pointer;">
-      <span style="font-size:0.7rem;color:var(--muted);">CPU-MoE</span>
+      <input type="checkbox" id="cpuMoe" style="width:16px;height:16px;cursor:pointer;">
+      <span style="font-size:0.7rem;color:var(--muted);" title="Experten-Gewichte von N Layern auf der CPU rechnen. Bei Unified Memory nur nötig, wenn das Metal-Limit der GPU überschritten wird – sonst langsamer.">CPU-MoE</span>
       <input class="opt-input" id="nCpuMoe" value="15" type="number" min="0" max="128" style="width:50px;padding:4px 6px;">
     </div>
     <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;grid-column:1/-1;flex-wrap:wrap;">
@@ -1059,22 +1124,16 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
       </div>
       <div style="font-size:0.65rem;color:var(--muted);margin-top:4px;">MTP-Head (mtp-*.gguf) für draft-mtp · kleines LLM für draft · leer für ngram</div>
     </div>
-    <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;flex-wrap:wrap;">
-      <span style="font-size:0.7rem;color:var(--muted);">Reasoning-Format</span>
-      <select id="reasoning" style="width:90px;padding:4px 6px;border-radius:6px;border:1px solid #333;background:#161618;color:#e4e4e7;font-size:.7rem;">
-        <option value="deepseek" selected>deepseek</option>
-        <option value="auto">auto</option>
-        <option value="deepseek-legacy">deepseek-legacy</option>
-        <option value="none">none</option>
-      </select>
-    </div>
+  </div>
+  </div>
+</details>
+
+<details class="card sec" data-key="sampling">
+  <summary><span class="section-title">Sampling</span><span class="sec-sum" id="sumSampling"></span></summary>
+  <div class="sec-body">
+  <div class="options">
     <div class="opt-group" style="grid-column:1/-1;margin-top:8px;">
-      <div class="opt-label" title="Trockenlauf mit llama-fit-params aus dem gewählten Build: rechnet mit llama.cpp selbst, ohne das Modell zu laden">Speicher-Prognose</div>
-      <div class="fit-box" id="fitBox"><span class="muted">Modell wählen …</span></div>
-    </div>
-    <div class="opt-group" style="grid-column:1/-1;margin-top:8px;">
-      <div class="opt-label">Sampling</div>
-      <select id="samplingPreset" style="width:100%;padding:6px 8px;border-radius:6px;border:1px solid #333;background:#161618;color:#e4e4e7;font-size:.8rem;">
+      <select class="opt-input" id="samplingPreset" style="cursor:pointer;">
         <option value="default" id="samplingDefaultOpt">Default (llama.cpp-Standard)</option>
         <option value="chat">Chat/Agent</option>
         <option value="creative">Creative</option>
@@ -1107,25 +1166,46 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
         <input class="opt-input" id="samplingExtra" placeholder="--mirostat 0 --seed -1 --presence-penalty 0.1 …">
       </div>
     </div>
+  
   </div>
-  <div class="cmd-preview" id="cmdPreview">← Modell wählen</div>
+  </div>
+</details>
+
+<details class="card sec" data-key="fit" id="secFit" open>
+  <summary><span class="section-title" title="Trockenlauf mit llama-fit-params aus dem gewählten Build: rechnet mit llama.cpp selbst, ohne das Modell zu laden">Speicher-Prognose</span><span class="sec-sum" id="sumFit">–</span></summary>
+  <div class="sec-body">
+  <div class="fit-box" id="fitBox"><span class="muted">Modell wählen …</span></div>
+  </div>
+</details>
+
+<details class="card sec" data-key="cmd">
+  <summary><span class="section-title">Befehl</span><span class="sec-sum">llama-server-Aufruf ansehen</span></summary>
+  <div class="sec-body">
+  <div class="cmd-preview" id="cmdPreview" style="margin-top:0;">← Modell wählen</div>
+  </div>
+</details>
+
+<details class="card sec" data-key="log" id="secLog">
+  <summary><span class="section-title">Log</span><span class="sec-sum" id="sumLog">Bereit.</span></summary>
+  <div class="sec-body">
+  <div class="log" id="log" style="margin-top:0;max-height:260px;">Bereit.</div>
+  </div>
+</details>
+
+<!-- AKTIONSLEISTE (bleibt unten sichtbar) -->
+<div class="action-bar">
+  <div class="action-top">
+    <div class="dot" id="dot"></div>
+    <div class="status-txt" id="statusTxt">Server gestoppt</div>
+    <span class="fit-pill" id="fitPill" onclick="showFit()" title="Speicher-Prognose anzeigen">Prognose –</span>
+  </div>
   <div class="btn-row">
     <button class="btn-start" id="btnStart" onclick="startServer()" disabled>▶ Starten</button>
     <button class="btn-stop"  id="btnStop"  onclick="stopServer()"  disabled>■ Stoppen</button>
     <button class="btn-chat"  id="btnChat"  onclick="openChat()"    disabled>Chat →</button>
     <button class="btn-llama"  id="btnLlama" onclick="openLlama()"  disabled>🦙 Llama</button>
-    <button class="btn-reload" onclick="loadModels()">⟳</button>
+    <button class="btn-reload" onclick="loadModels()" title="Modelle neu laden">⟳</button>
   </div>
-</div>
-
-<!-- STATUS -->
-<div class="card">
-  <div class="section-title">Status</div>
-  <div class="status-bar">
-    <div class="dot" id="dot"></div>
-    <div class="status-txt" id="statusTxt">Server gestoppt</div>
-  </div>
-  <div class="log" id="log">Bereit.</div>
 </div>
 
 <div class="dev-notes-bar">
@@ -1144,9 +1224,54 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
 let selectedModel = null;
 let models_dirs = [];
 let pollInterval = null;
+let modelCount = 0;
+
+// ── Aufklappbare Abschnitte: Zustand merken, Zusammenfassung im Kopf ──
+document.querySelectorAll('details.sec[data-key]').forEach(d => {
+  const saved = localStorage.getItem('sec:' + d.dataset.key);
+  if (saved !== null) d.open = saved === '1';
+  d.addEventListener('toggle', () => localStorage.setItem('sec:' + d.dataset.key, d.open ? '1' : '0'));
+});
+function setSum(id, text) { const el = document.getElementById(id); if (el) { el.textContent = text; el.title = text; } }
+function updateSummaries() {
+  const v = id => document.getElementById(id).value;
+  const c = id => document.getElementById(id).checked;
+  const opt = id => { const o = document.getElementById(id).selectedOptions[0]; return o ? o.textContent : ''; };
+  const ctx = parseInt(v('ctxSize')) || 0;
+  const ctxTxt = ctx >= 1024 ? Math.round(ctx / 1024) + 'k' : String(ctx);
+  setSum('sumModel', c('routerMode') ? 'Router-Modus (alle Modelle)'
+    : selectedModel ? selectedModel.name + ' · ' + selectedModel.size
+    : (modelCount ? modelCount + ' Modelle – keins gewählt' : 'kein Modell gewählt'));
+  const ct = document.querySelector('input[name="chatTemplate"]:checked');
+  setSum('sumBasis', ctxTxt + ' Kontext · Cache ' + v('cacheTypeK') + '/' + v('cacheTypeV') +
+    ' · FA ' + v('flashAttn') + (ct && ct.value ? ' · ' + CT_LABELS[ct.value] : '') +
+    (opt('buildSel') ? ' · ' + opt('buildSel') : ''));
+  setSum('sumAdv', v('threads') + '/' + v('threadsBatch') + ' Threads · Batch ' + v('batchSize') + '/' +
+    v('ubatchSize') + ' · Port ' + v('port') + (c('mcpProxy') ? ' · MCP' : ''));
+  const spec = [];
+  if (v('specType') !== 'none') spec.push(v('specType') + ' (' + v('specDraftNMax') + ')');
+  if (c('cpuMoe')) spec.push('CPU-MoE ' + v('nCpuMoe'));
+  if (c('routerMode')) spec.push('Router');
+  setSum('sumSpec', spec.length ? spec.join(' · ') : 'aus');
+  setSum('sumSampling', opt('samplingPreset'));
+}
+document.addEventListener('input', updateSummaries);
+document.addEventListener('change', updateSummaries);
+function setFitPill(status, text) {
+  const p = document.getElementById('fitPill');
+  p.className = 'fit-pill' + (status ? ' ' + status : '');
+  p.textContent = text;
+  setSum('sumFit', text);
+}
+function showFit() {
+  const d = document.getElementById('secFit');
+  d.open = true;
+  d.scrollIntoView({behavior: 'smooth', block: 'center'});
+}
 
 // ── Verzeichnis-Manager ──────────────────────────────────────
 function renderDirs(dirs) {
+  setSum('sumDirs', dirs.length + (dirs.length === 1 ? ' Ordner' : ' Ordner') + (modelCount ? ' · ' + modelCount + ' Modelle' : ''));
   const list = document.getElementById('dirList');
   list.innerHTML = '';
   dirs.forEach(d => {
@@ -1319,6 +1444,9 @@ async function loadModels() {
   try {
     const r = await fetch('/api/models');
     const models = await r.json();
+    modelCount = models.length;
+    setSum('sumDirs', models_dirs.length + ' Ordner · ' + modelCount + ' Modelle');
+    updateSummaries();
     if (!models.length) {
       list.innerHTML = '<div class="no-models">Keine .gguf Dateien gefunden</div>';
       return;
@@ -1403,11 +1531,13 @@ function fitGb(mb) { return (mb / 1024).toFixed(1).replace('.', ',') + ' GB'; }
 async function runFitCheck() {
   const box = document.getElementById('fitBox');
   if (document.getElementById('routerMode').checked) {
-    box.innerHTML = '<span class="muted">Router-Modus: keine Prognose (mehrere Modelle)</span>'; return;
+    box.innerHTML = '<span class="muted">Router-Modus: keine Prognose (mehrere Modelle)</span>';
+    setFitPill('', 'Prognose –'); return;
   }
-  if (!selectedModel) { box.innerHTML = '<span class="muted">Modell wählen …</span>'; return; }
+  if (!selectedModel) { box.innerHTML = '<span class="muted">Modell wählen …</span>'; setFitPill('', 'Prognose –'); return; }
   const seq = ++fitSeq;
   box.innerHTML = '<span class="muted">Berechne …</span>';
+  setFitPill('', 'Prognose …');
   const v = id => document.getElementById(id).value;
   const body = {
     model: selectedModel.path, build: v('buildSel'), ctx_size: parseInt(v('ctxSize')),
@@ -1426,6 +1556,9 @@ async function runFitCheck() {
 function renderFit(d) {
   const box = document.getElementById('fitBox');
   fitSuggestion = null;
+  if (!d.available || d.status === 'unknown') setFitPill('', 'Prognose ?');
+  else setFitPill(d.status, {ok: '✓ Passt', warn: '⚠ Knapp', fail: '✕ Passt nicht'}[d.status] +
+                  (d.ram ? ' · ' + fitGb(d.ram.need_mb) + ' / ' + fitGb(d.ram.free_mb) : ''));
   if (!d.available) { box.innerHTML = '<span class="muted">' + fitEsc(d.reason || 'nicht verfügbar') + '</span>'; return; }
   if (d.status === 'unknown') { box.innerHTML = '<span class="muted">' + fitEsc(d.error || 'unbekannt') + '</span>'; return; }
   const label = {ok: '✓ Passt', warn: '⚠ Knapp', fail: '✕ Passt nicht'}[d.status];
@@ -1505,6 +1638,7 @@ function getSamplingFlags() {
 }
 
 function updatePreview() {
+  updateSummaries();
   const routerMode = document.getElementById('routerMode').checked;
   if (!routerMode && !selectedModel) return;
   const ctx = document.getElementById('ctxSize').value;
@@ -1724,6 +1858,7 @@ function pollStatus() {
         setStatus('running', 'Laeuft · Port ' + d.port + ' · ' + d.model);
       } else {
         setStatus('stopped', 'Server beendet – siehe Log');
+        document.getElementById('secLog').open = true;
         clearInterval(pollInterval);
         document.getElementById('btnStart').disabled = !(selectedModel || document.getElementById('routerMode').checked);
         document.getElementById('btnStop').disabled = true;
@@ -1741,6 +1876,7 @@ function setStatus(state, text) {
   if (state !== lastServerState && (state === 'running' || state === 'stopped') && lastServerState)
     scheduleFitCheck(state === 'running' ? 8000 : 1500);
   lastServerState = state;
+  if (state === 'error') document.getElementById('secLog').open = true;
   const dot = document.getElementById('dot');
   const txt = document.getElementById('statusTxt');
   dot.className = 'dot' + (state === 'running' ? ' running' : state === 'error' ? ' error' : '');
@@ -1749,6 +1885,8 @@ function setStatus(state, text) {
 }
 
 function addLog(line) {
+  const last = String(line).trim().split('\n').pop();
+  if (last) setSum('sumLog', last);
   const log = document.getElementById('log');
   log.textContent += '\n' + line;
   log.scrollTop = log.scrollHeight;
@@ -1778,6 +1916,9 @@ async function pollEgpu() {
       ' · CPU ' + d.cpu_perf + ' P + ' + d.cpu_eff + ' E-Kerne' +
       (d.sensors ? ' · Sensoren aktiv' : '');
     document.getElementById('egpuWarn').style.display = d.sensors ? 'none' : 'block';
+    setSum('sumGpu', gpuAvailable
+      ? d.metal.desc + ' · ' + gb(d.metal.total_mb) + ' Metal · ' + (d.sensors ? 'Sensoren ✓' : 'Sensoren ⚠')
+      : 'kein Metal-Gerät · CPU-Modus');
     if (was !== gpuAvailable) updatePreview();
   } catch {}
 }
@@ -1801,7 +1942,16 @@ async function loadBuilds() {
     sel.addEventListener('change', () => localStorage.setItem('llamaBuild', sel.value));
   } catch {}
 }
-loadBuilds();
+loadBuilds().then(updateSummaries);
+fetch('/api/status').then(r => r.json()).then(d => {
+  if (!d.running) return;
+  setStatus('running', 'Laeuft · Port ' + d.port + ' · ' + d.model);
+  document.getElementById('btnStop').disabled = false;
+  document.getElementById('btnChat').disabled = false;
+  document.getElementById('btnLlama').disabled = false;
+  if (d.log_line) addLog(d.log_line);
+  pollStatus();
+}).catch(() => {});
 
 function openChat() {
   const port = document.getElementById('port').value;
