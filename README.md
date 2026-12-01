@@ -32,6 +32,7 @@ Dieser Launcher ist der Apple-Silicon-Port des [Vega56/64 LLAMA.CPP Launchers](h
 - **Eigener Chat:** Streaming, Stopp-Knopf, Token-Monitor, Markdown-Export, Sprachausgabe mit macOS-Stimmen (`say`, offline)
 - **Sensoren im Chat:** CPU- und GPU-Last, CPU-/GPU-/Gesamtleistung in Watt, Thermal-Status, GPU-Takt, GPU-Speicher, RAM und Speicher des Modells
 - **Übersichtlich:** alle Einstellungen in aufklappbaren Abschnitten mit Zusammenfassung im Kopf; Start, Stopp, Chat und die Prognose-Ampel bleiben in einer Leiste unten immer sichtbar
+- **Tools per MCP:** Haken „MCP Proxy“ startet `llama-server` mit `--webui-mcp-proxy`; passt zum [V.I.N.C.E.N.T. MCP Server](#tools-per-mcp-vincent) mit 50+ Tools
 - **LAN-Zugriff:** `llama-server` lauscht standardmäßig auf `0.0.0.0`, die llama.cpp-WebUI ist so z. B. vom iPad erreichbar
 
 ## Quick Start
@@ -135,6 +136,20 @@ Standard `auto`. Auf Metal ist Flash Attention schnell und spart Speicher. Wird 
 | GPT-OSS FIX | gpt-oss | `gptoss_fixed.jinja` |
 
 Bei Gemma (erkannt über die Architektur im GGUF) setzt der Launcher den KV-Cache auf `f16`, weil `q4_0`/`q8_0` dort unbrauchbare Antworten liefern.
+
+## Tools per MCP: V.I.N.C.E.N.T.
+
+Der Launcher selbst bringt keine Tools mit. Wer dem Modell Werkzeuge geben will (Dateien, Web-Suche, Shell, Browser, …), nimmt dazu den **V.I.N.C.E.N.T. MCP Server**, ein eigenes Projekt mit 50+ Tools:
+
+👉 [github.com/bagueDev/V.I.N.CENT](https://github.com/bagueDev/V.I.N.CENT)
+
+So hängt beides zusammen:
+
+1. V.I.N.C.E.N.T. nach der Anleitung dort installieren und starten. Er läuft auf `http://127.0.0.1:8000/mcp`.
+2. Im Launcher den Haken **MCP Proxy** setzen. `llama-server` startet dann mit `--webui-mcp-proxy`.
+3. In der llama.cpp-WebUI (`http://localhost:8080`) den MCP-Server mit dieser Adresse eintragen.
+
+V.I.N.C.E.N.T. ist optional. Der Launcher läuft auch ohne ihn und bleibt bei „nur Standardbibliothek“. Die Abhängigkeiten (`pip install -r requirements.txt`) braucht nur der MCP-Server.
 
 ## Troubleshooting
 
