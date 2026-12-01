@@ -74,6 +74,10 @@ python3 bagueDEV_Launcher.py
 
 Der Browser öffnet sich auf **http://localhost:9999**. Modell wählen, „▶ Starten“, dann „Chat →“.
 
+Läuft der Server, zeigt die Leiste unten grün „Laeuft“ mit Port und Modell, daneben die Speicher-Prognose. „Chat →“ öffnet den eigenen Chat des Launchers, „🦙 Llama“ die WebUI von llama.cpp. Unter „Log“ steht die letzte Zeile von `llama-server`.
+
+<p align="center"><img src="screenshots/running.png" alt="Aktionsleiste nach dem Start: Status Laeuft, Speicher-Prognose, Knöpfe Starten, Stoppen, Chat und Llama" width="720"></p>
+
 ## Konfiguration (`config.json`)
 
 | Schlüssel | Bedeutung | Standard |
