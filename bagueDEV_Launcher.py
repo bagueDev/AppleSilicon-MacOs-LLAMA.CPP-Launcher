@@ -578,7 +578,8 @@ def fit_check(p):
 
     with _fit_lock:
         try:
-            r = subprocess.run(args + ["-v"], capture_output=True, text=True, timeout=FIT_TIMEOUT)
+            r = subprocess.run(args + ["-v"], capture_output=True, text=True, errors="replace",
+                               timeout=FIT_TIMEOUT)
         except subprocess.TimeoutExpired:
             return {"available": True, "status": "unknown", "error": "Prognose dauerte zu lange"}
         except OSError as e:
@@ -639,7 +640,8 @@ def fit_check(p):
             # llama.cpp selbst verteilen lassen: ohne -ngl, Reserve inkl. Draft-Modell
             try:
                 r2 = subprocess.run(base + ["--fit-target", str(FIT_MARGIN_MB + draft_mb), "-v"],
-                                    capture_output=True, text=True, timeout=FIT_TIMEOUT)
+                                    capture_output=True, text=True, errors="replace",
+                                    timeout=FIT_TIMEOUT)
                 sug = _fit_suggestion(r2.stdout, r2.stderr)
                 if sug and sug["vram_mb"] is not None:
                     # Gesamtbedarf bleibt bei Unified Memory gleich -> muss auch in den RAM passen
