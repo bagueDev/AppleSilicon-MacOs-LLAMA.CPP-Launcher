@@ -1639,7 +1639,9 @@ function renderFit(d) {
     if (s.vram_mb != null) t += ' → ' + fitGb(s.vram_mb) + ' auf der GPU';
     h += '<div class="fit-sug">' + fitEsc(t) + (s.fits
          ? '<button type="button" onclick="applyFitSuggestion()">Übernehmen</button>'
-         : '<br><span class="muted">Auch so wird es knapp – kleineren Kontext oder ein kleineres Modell wählen.</span>') + '</div>';
+         : '<button type="button" onclick="applyFitSuggestion()">Trotzdem übernehmen</button>' +
+           '<br><span class="muted">Passt nicht ganz in den Arbeitsspeicher: macOS lädt Teile des Modells ' +
+           'von der SSD nach. Läuft, aber langsam – bei MoE oft noch brauchbar.</span>') + '</div>';
   }
   box.innerHTML = h;
 }
