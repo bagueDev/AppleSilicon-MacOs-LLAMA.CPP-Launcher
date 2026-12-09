@@ -157,6 +157,8 @@ Mit llama.cpp-RPC kann ein Modell auf mehrere Rechner im Netz verteilt werden. D
 
 Im Launcher gibt es dafür den aufklappbaren Abschnitt **„RPC-Helfer“**:
 
+<p align="center"><img src="screenshots/rpc-helfer.png" alt="Abschnitt RPC-Helfer: Port, Erreichbarkeit, Start und Stopp, Befehl für den Hauptrechner, Sensoren und Netzwerkgeschwindigkeit" width="720"></p>
+
 1. Build wählen (unter „Basis“). `ggml-rpc-server` liegt im Release-Archiv neben `llama-server`.
 2. Port (Standard `50052`) und „im LAN“ einstellen, **„▶ Helfer starten“**.
 3. Der Launcher zeigt die Adresse, ob sich ein Hauptrechner verbunden hat, und den fertigen Teil für dessen Befehl. Dazu GPU-Last, Leistung, Thermal, GPU-Takt und RAM des Helfers sowie die **Netzwerkgeschwindigkeit** (Netz ↓ / ↑ in MB/s): Man sieht, wie schnell Modellteile ankommen. Gemessen wird die ganze Schnittstelle, nicht nur der RPC-Verkehr.
