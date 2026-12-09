@@ -145,6 +145,7 @@ Beides steht in der Seitenleiste des Chats und lässt sich aufklappen. Zugeklapp
 | Wert | Quelle | sudo nötig? |
 |---|---|---|
 | CPU-Last, RAM, RAM des Modells | `vm_stat`, `ps`, Load Average | nein |
+| Netzwerk ↓ / ↑ (MB/s) | `netstat -ib` der Standard-Schnittstelle | nein |
 | GPU-Last, GPU-Speicher | `ioreg` (AGX-Beschleuniger) | nein |
 | CPU-/GPU-/Gesamtleistung, Thermal, GPU-Takt | `powermetrics` | ja |
 
@@ -158,7 +159,7 @@ Im Launcher gibt es dafür den aufklappbaren Abschnitt **„RPC-Helfer“**:
 
 1. Build wählen (unter „Basis“). `ggml-rpc-server` liegt im Release-Archiv neben `llama-server`.
 2. Port (Standard `50052`) und „im LAN“ einstellen, **„▶ Helfer starten“**.
-3. Der Launcher zeigt die Adresse, ob sich ein Hauptrechner verbunden hat, und den fertigen Teil für dessen Befehl. Dazu GPU-Last, Leistung, Thermal, GPU-Takt und RAM des Helfers.
+3. Der Launcher zeigt die Adresse, ob sich ein Hauptrechner verbunden hat, und den fertigen Teil für dessen Befehl. Dazu GPU-Last, Leistung, Thermal, GPU-Takt und RAM des Helfers sowie die **Netzwerkgeschwindigkeit** (Netz ↓ / ↑ in MB/s): Man sieht, wie schnell Modellteile ankommen. Gemessen wird die ganze Schnittstelle, nicht nur der RPC-Verkehr.
 4. Auf dem Hauptrechner:
 
 ```bash

@@ -463,10 +463,61 @@ def powermetrics(max_age=3):
         return val
 
 
+_net = {"iface": None, "iface_t": 0, "last": None, "rate": None}
+
+
+def _net_counters(iface):
+    """(empfangene, gesendete Bytes) der Schnittstelle laut netstat -ib, sonst None."""
+    try:
+        out = subprocess.run(["netstat", "-ib", "-I", iface], capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return None
+    for line in out.splitlines()[1:]:
+        cols = line.split()
+        # Zeile mit <Link#…>: Name Mtu Network Address Ipkts Ierrs Ibytes Opkts Oerrs Obytes Coll
+        if len(cols) >= 11 and cols[0] == iface and cols[2].startswith("<Link"):
+            try:
+                return int(cols[-5]), int(cols[-2])
+            except ValueError:
+                return None
+    return None
+
+
+def net_rate():
+    """Netzwerkgeschwindigkeit der Standard-Schnittstelle in Byte/s: {'iface', 'rx', 'tx'} oder None.
+    Die Werte entstehen aus dem Unterschied zwischen zwei Aufrufen; der erste Aufruf liefert None."""
+    now = time.time()
+    if not _net["iface"] or now - _net["iface_t"] > 30:
+        try:
+            out = subprocess.run(["route", "-n", "get", "default"], capture_output=True, text=True, timeout=3).stdout
+            m = re.search(r"interface:\s*(\S+)", out)
+            _net["iface"] = m.group(1) if m else None
+        except Exception:
+            _net["iface"] = None
+        _net["iface_t"] = now
+        _net["last"] = None
+    iface = _net["iface"]
+    if not iface:
+        return None
+    last = _net["last"]
+    if last and now - last[0] < 1.0:
+        return _net["rate"]          # mehrere Abfrager (Launcher + Chat): nicht zu dicht messen
+    cur = _net_counters(iface)
+    if cur is None:
+        return None
+    if last and now > last[0] and cur[0] >= last[1] and cur[1] >= last[2]:
+        dt = now - last[0]
+        _net["rate"] = {"iface": iface, "rx": (cur[0] - last[1]) / dt, "tx": (cur[1] - last[2]) / dt}
+    else:
+        _net["rate"] = None
+    _net["last"] = (now, cur[0], cur[1])
+    return _net["rate"]
+
+
 def mac_sensors():
     """Sensoren für den Chat: CPU-/GPU-Last, RAM (ohne sudo) und – mit sudoers-Eintrag für
     powermetrics – Leistung von CPU/GPU/ANE, GPU-Takt und Thermal-Status."""
-    data = {"ok": True, "gpu": None, "cpu_load": None, "power": None}
+    data = {"ok": True, "gpu": None, "cpu_load": None, "power": None, "net": net_rate()}
     try:
         load1 = os.getloadavg()[0]
         data["cpu_load"] = round(load1 / CPU_LOGICAL * 100)
@@ -1151,6 +1202,8 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
     <div class="sensor-card"><div class="sensor-label">GPU Takt</div><div class="sensor-value" id="rsGpuMhz">--</div></div>
     <div class="sensor-card"><div class="sensor-label" title="Noch verfügbarer Arbeitsspeicher">RAM frei</div><div class="sensor-value" id="rsRam">--</div></div>
     <div class="sensor-card"><div class="sensor-label" title="Speicher des RPC-Helfer-Prozesses (Modellteile auf der GPU können hier fehlen – dann zeigt GPU Speicher mehr)">RAM Helfer</div><div class="sensor-value" id="rsRamRpc">--</div></div>
+    <div class="sensor-card"><div class="sensor-label" title="Empfangene Daten der Netzwerkschnittstelle (alles, nicht nur RPC) – zeigt, wie schnell Modellteile ankommen">Netz ↓</div><div class="sensor-value" id="rsNetIn">--</div></div>
+    <div class="sensor-card"><div class="sensor-label" title="Gesendete Daten der Netzwerkschnittstelle (alles, nicht nur RPC)">Netz ↑</div><div class="sensor-value" id="rsNetOut">--</div></div>
   </div>
   <div class="egpu-gpu">⚠ Kein Passwort, keine Verschlüsselung: Jeder im Netz darf Rechenaufträge schicken. Nur im vertrauenswürdigen Heimnetz verwenden. Auf dem Hauptrechner muss derselbe llama.cpp-Build laufen.</div>
   </div>
@@ -2188,6 +2241,10 @@ async function loadRpcSensors() {
       set('rsRam', gb(d.ram_free) + ' / ' + gb(d.ram_total) + ' GB', pct < 10 ? 'hot' : pct > 40 ? 'cool' : '');
     } else set('rsRam', '--');
     set('rsRamRpc', d.ram_rpc != null ? gb(d.ram_rpc) + ' GB' : '--');
+    const bs = v => v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB/s' : Math.round(v / 1024) + ' KB/s';
+    const n = d.net;
+    set('rsNetIn', n ? bs(n.rx) : '--', n && n.rx > 1048576 ? 'cool' : '');
+    set('rsNetOut', n ? bs(n.tx) : '--', n && n.tx > 1048576 ? 'cool' : '');
   } catch {}
 }
 rpcEl('secRpc').addEventListener('toggle', () => { if (rpcEl('secRpc').open) { refreshRpc(); loadRpcSensors(); } });
@@ -2487,6 +2544,8 @@ HTML_CHAT = r"""<!DOCTYPE html>
       <div class="sensor-card"><div class="sensor-label">GPU Takt</div><div class="sensor-value" id="senGpuMhz">--</div></div>
       <div class="sensor-card"><div class="sensor-label" title="Noch verfügbarer Arbeitsspeicher">RAM frei</div><div class="sensor-value" id="senRam">--</div></div>
       <div class="sensor-card"><div class="sensor-label" title="Speicher von llama-server inkl. eingeblendeter Modelldatei">RAM Modell</div><div class="sensor-value" id="senRamLlama">--</div></div>
+      <div class="sensor-card"><div class="sensor-label" title="Empfangene Daten der Netzwerkschnittstelle (alles, nicht nur RPC)">Netz ↓</div><div class="sensor-value" id="senNetIn">--</div></div>
+      <div class="sensor-card"><div class="sensor-label" title="Gesendete Daten der Netzwerkschnittstelle (alles, nicht nur RPC)">Netz ↑</div><div class="sensor-value" id="senNetOut">--</div></div>
     </div>
   </details>
 
@@ -2945,6 +3004,10 @@ HTML_CHAT = r"""<!DOCTYPE html>
         set('senRam', gb(d.ram_free) + ' / ' + gb(d.ram_total) + ' GB', pct < 10 ? 'hot' : pct > 40 ? 'cool' : '');
       } else set('senRam', '--');
       set('senRamLlama', d.ram_llama != null ? gb(d.ram_llama) + ' GB' : '--');
+      const bs = v => v >= 1048576 ? (v / 1048576).toFixed(1) + ' MB/s' : Math.round(v / 1024) + ' KB/s';
+      const nt = d.net;
+      set('senNetIn', nt ? bs(nt.rx) : '--', nt && nt.rx > 1048576 ? 'cool' : '');
+      set('senNetOut', nt ? bs(nt.tx) : '--', nt && nt.tx > 1048576 ? 'cool' : '');
       set('senCpu', d.cpu_load != null ? d.cpu_load + ' %' : '--',
           d.cpu_load != null && d.cpu_load > 90 ? 'hot' : d.cpu_load != null && d.cpu_load < 30 ? 'cool' : '');
     } catch {}
