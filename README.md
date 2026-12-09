@@ -37,6 +37,7 @@ Dieser Launcher ist der Apple-Silicon-Port des [Vega56/64 LLAMA.CPP Launchers](h
 - **Sensoren im Chat:** CPU- und GPU-Last, CPU-/GPU-/Gesamtleistung in Watt, Thermal-Status, GPU-Takt, GPU-Speicher, RAM und Speicher des Modells
 - **Übersichtlich:** alle Einstellungen in aufklappbaren Abschnitten mit Zusammenfassung im Kopf; Start, Stopp, Chat und die Prognose-Ampel bleiben in einer Leiste unten immer sichtbar
 - **Tools per MCP:** Haken „MCP Proxy“ startet `llama-server` mit `--webui-mcp-proxy`; passt zum [V.I.N.C.E.N.T. MCP Server](#tools-per-mcp-vincent) mit 50+ Tools
+- **RPC-Helfer:** dieser Mac stellt GPU und Speicher einem Hauptrechner im Netz bereit (`ggml-rpc-server`), mit Start/Stopp, Verbindungsanzeige und Sensoren im Launcher
 - **LAN-Zugriff:** `llama-server` lauscht standardmäßig auf `0.0.0.0`, die llama.cpp-WebUI ist so z. B. vom iPad erreichbar
 
 ## Quick Start
@@ -148,6 +149,30 @@ Beides steht in der Seitenleiste des Chats und lässt sich aufklappen. Zugeklapp
 | CPU-/GPU-/Gesamtleistung, Thermal, GPU-Takt | `powermetrics` | ja |
 
 `./setup_sensors.sh` legt einmalig `/etc/sudoers.d/powermetrics` an. Damit darf `powermetrics` ohne Passwort laufen, und nur dieses Programm. Ohne die Freigabe zeigt der Chat bei diesen Werten `--` und der Launcher einen Hinweis.
+
+## RPC-Helfer
+
+Mit llama.cpp-RPC kann ein Modell auf mehrere Rechner im Netz verteilt werden. Dieser Mac kann dabei **Helfer** sein: Er stellt seine Metal-GPU und seinen Speicher bereit, das Modell selbst liegt nur auf dem **Hauptrechner**.
+
+Im Launcher gibt es dafür den aufklappbaren Abschnitt **„RPC-Helfer“**:
+
+1. Build wählen (unter „Basis“). `ggml-rpc-server` liegt im Release-Archiv neben `llama-server`.
+2. Port (Standard `50052`) und „im LAN“ einstellen, **„▶ Helfer starten“**.
+3. Der Launcher zeigt die Adresse, ob sich ein Hauptrechner verbunden hat, und den fertigen Teil für dessen Befehl. Dazu GPU-Last, Leistung, Thermal, GPU-Takt und RAM des Helfers.
+4. Auf dem Hauptrechner:
+
+```bash
+llama-server -m MODELL.gguf -ngl 99 --rpc 192.168.x.y:50052
+```
+
+Gut zu wissen:
+
+- **Entweder oder:** Solange der Helfer läuft, lässt sich hier kein eigener Server starten, und umgekehrt. Beide teilen sich GPU und Speicher.
+- **Gleicher Build überall:** Hauptrechner und Helfer brauchen denselben llama.cpp-Build (RPC-Protokoll-Version).
+- **Cache (`-c`):** Der Helfer merkt sich seine Modellteile. Beim nächsten Start müssen sie nicht erneut übers Netz.
+- **Keine Sicherheit:** Der RPC-Server hat weder Passwort noch Verschlüsselung. Nur im vertrauenswürdigen Heimnetz verwenden.
+- Der Token-Monitor bleibt auf dem Helfer leer, die Token-Zahlen entstehen auf dem Hauptrechner.
+- Den Standard-Port ändert `"rpc_port"` in der `config.json`.
 
 ## Chat-Vorlagen
 

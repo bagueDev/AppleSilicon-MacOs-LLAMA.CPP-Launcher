@@ -15,6 +15,7 @@ import os
 import re
 import shlex
 import signal
+import socket
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ import time
 import webbrowser
 from collections import deque
 from pathlib import Path
+from urllib.parse import parse_qs, urlparse
 
 # ── Konfiguration aus config.json ────────────────────────────
 LAUNCHER_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -140,6 +142,7 @@ DEFAULT_MODELS = [os.path.expanduser(d) for d in (_raw_models if isinstance(_raw
 SERVER_HOST = _cfg["server_host"]
 LAUNCHER_PORT = _cfg["launcher_port"]
 SERVER_PORT = _cfg["server_port"]
+RPC_PORT = int(_cfg.get("rpc_port", 50052))
 
 # App-Icon (Lama auf Apple-Silicon-Chip, by bagueDev), ausgeliefert unter /favicon.png
 FAVICON_PNG = base64.b64decode(
@@ -178,6 +181,9 @@ proc_lock = threading.Lock()
 # sobald der Pipe-Puffer voll ist); /api/status liefert die neuen Zeilen aus.
 log_buffer = deque(maxlen=500)
 log_pending = deque(maxlen=200)
+# RPC-Helfer (ggml-rpc-server): stellt GPU und Speicher dieses Macs einem Hauptrechner im Netz bereit
+rpc_process = None
+rpc_state = {"port": RPC_PORT, "host": "0.0.0.0"}
 
 
 def _note(msg):
@@ -248,6 +254,112 @@ def stop_foreign(pid, timeout=5):
     except PermissionError:
         return False
     return True
+
+
+def _rpc_binary(build):
+    """ggml-rpc-server aus dem gewählten Build (liegt neben llama-server) oder None."""
+    for d in (build.get("root"), os.path.dirname(build.get("server") or "")):
+        if d:
+            path = os.path.join(d, "ggml-rpc-server")
+            if os.path.isfile(path) and os.access(path, os.X_OK):
+                return path
+    return None
+
+
+def foreign_rpc_server(port):
+    """ggml-rpc-server auf dem Port, den dieser Launcher nicht gestartet hat: {'pid': …} oder None."""
+    try:
+        pids = subprocess.run(["lsof", "-tnP", f"-iTCP:{port}", "-sTCP:LISTEN"],
+                              capture_output=True, text=True, timeout=3).stdout.split()
+    except Exception:
+        return None
+    for pid in pids:
+        try:
+            cmd = subprocess.run(["ps", "-o", "command=", "-p", pid],
+                                 capture_output=True, text=True, timeout=3).stdout.strip()
+        except Exception:
+            continue
+        args = cmd.split()
+        if args and os.path.basename(args[0]) == "ggml-rpc-server":
+            return {"pid": int(pid)}
+    return None
+
+
+def rpc_is_running():
+    """Läuft ein RPC-Helfer (vom Launcher gestartet oder extern auf dem zuletzt genutzten Port)?"""
+    with proc_lock:
+        if rpc_process is not None and rpc_process.poll() is None:
+            return True
+    return foreign_rpc_server(rpc_state["port"]) is not None
+
+
+def rpc_clients(port):
+    """IP-Adressen der Hauptrechner, die gerade mit dem RPC-Helfer verbunden sind."""
+    try:
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:ESTABLISHED", "-Fn"],
+                             capture_output=True, text=True, timeout=3).stdout
+    except Exception:
+        return []
+    ips = []
+    for line in out.splitlines():
+        if line.startswith("n") and "->" in line:
+            local, remote = line[1:].split("->", 1)
+            if local.rsplit(":", 1)[-1] == str(port):
+                ip = remote.rsplit(":", 1)[0].strip("[]")
+                if ip not in ips:
+                    ips.append(ip)
+    return ips
+
+
+def lan_ip():
+    """IP-Adresse dieses Macs im lokalen Netz (es wird kein Paket gesendet, nur die Route gewählt)."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        sock.connect(("192.0.2.1", 9))
+        return sock.getsockname()[0]
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def port_in_use(port):
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        sock.bind(("0.0.0.0", port))
+        return False
+    except OSError:
+        return True
+    finally:
+        sock.close()
+
+
+def _drain_rpc(proc):
+    """stderr des RPC-Helfers ins Log; die vielen ggml_metal_*-Zeilen beim Start werden weggelassen."""
+    try:
+        for raw in iter(proc.stderr.readline, b""):
+            line = raw.decode(errors="replace").rstrip()
+            if line and not line.startswith("!!!") and not re.match(r"ggml_metal_(?!has_tensor)", line):
+                log_buffer.append("RPC: " + line)
+                log_pending.append("RPC: " + line)
+    except Exception:
+        pass
+
+
+def rpc_status(port, build_name=""):
+    own = rpc_process is not None and rpc_process.poll() is None
+    if own:
+        port = rpc_state["port"]
+    foreign = None if own else foreign_rpc_server(port)
+    running = own or bool(foreign)
+    lines = []
+    while log_pending and len(lines) < 50:
+        lines.append(log_pending.popleft())
+    return {"running": running, "external": bool(foreign), "port": port,
+            "host": rpc_state["host"] if own else None, "ip": lan_ip(),
+            "clients": rpc_clients(port) if running else [],
+            "available": _rpc_binary(_build_for(build_name)) is not None,
+            "log_line": "\n".join(lines)}
 
 
 # ── Apple Silicon: Metal-GPU und Sensoren ────────────────────
@@ -688,14 +800,14 @@ def ram_usage():
         res["ram_free"] = round(avail * page / 1048576)
     except Exception:
         pass
-    proc = server_process
-    if proc is not None and proc.poll() is None:
-        try:
-            rss_kb = int(subprocess.run(["ps", "-o", "rss=", "-p", str(proc.pid)],
-                                        capture_output=True, text=True, timeout=3).stdout)
-            res["ram_llama"] = round(rss_kb / 1024)
-        except Exception:
-            pass
+    for key, proc in (("ram_llama", server_process), ("ram_rpc", rpc_process)):
+        if proc is not None and proc.poll() is None:
+            try:
+                rss_kb = int(subprocess.run(["ps", "-o", "rss=", "-p", str(proc.pid)],
+                                            capture_output=True, text=True, timeout=3).stdout)
+                res[key] = round(rss_kb / 1024)
+            except Exception:
+                pass
     return res
 
 
@@ -865,6 +977,19 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
   .gguf-hint{font-size:0.65rem;color:var(--muted);margin-top:4px;}
   .egpu-gpu{font-size:0.65rem;color:var(--muted);margin-top:8px;}
   .egpu-gpu.ok{color:var(--green);}
+  .rpc-state{font-size:0.8rem;color:var(--muted);margin-top:12px;}
+  .rpc-state.running{color:var(--green);}
+  .rpc-state.error{color:var(--accent);display:none;}
+  .rpc-btns{display:flex;gap:8px;margin-top:10px;}
+  .rpc-btns button{padding:8px 16px;font-size:0.75rem;}
+  .rpc-btns button:disabled{opacity:.4;cursor:default;}
+  .sensor-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(115px,1fr));gap:6px;margin-top:12px;}
+  .sensor-card{background:var(--bg);border:1px solid var(--border);border-radius:6px;padding:8px 10px;}
+  .sensor-label{font-size:.55rem;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-bottom:2px;}
+  .sensor-value{font-size:.85rem;font-weight:600;color:var(--text);}
+  .sensor-value.hot{color:var(--accent);}
+  .sensor-value.warm{color:#ffaa00;}
+  .sensor-value.cool{color:var(--green);}
   .egpu-warn{font-size:0.68rem;color:var(--accent);margin-top:8px;display:none;}
   .model-list{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow-y:auto;
               scrollbar-width:thin;scrollbar-color:var(--border) transparent;}
@@ -986,6 +1111,48 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
   <div class="egpu-gpu" id="egpuGpu">GPU wird gesucht...</div>
   <div class="egpu-warn" id="egpuWarn">⚠ Keine Leistungswerte (Watt, Thermal) – einmalig <code>./setup_sensors.sh</code>
     ausführen, damit <code>powermetrics</code> ohne Passwort läuft.</div>
+  </div>
+</details>
+
+<!-- RPC-HELFER -->
+<details class="card sec" data-key="rpc" id="secRpc">
+  <summary><span class="section-title" title="Dieser Mac stellt GPU und Speicher einem Hauptrechner im Netz bereit (llama.cpp RPC). Solange der Helfer läuft, startet hier kein eigener Server.">RPC-Helfer</span><span class="sec-sum" id="sumRpc">aus</span></summary>
+  <div class="sec-body">
+  <div class="options">
+    <div class="opt-group">
+      <div class="opt-label">Port</div>
+      <input class="opt-input" id="rpcPort" value="__RPC_PORT__" type="number">
+    </div>
+    <div class="opt-group">
+      <div class="opt-label" title="Im LAN: andere Rechner im Netz können sich verbinden. Nur lokal: nur dieser Mac selbst (zum Testen).">Erreichbar</div>
+      <select class="opt-input" id="rpcHost" style="cursor:pointer;">
+        <option value="0.0.0.0">im LAN</option>
+        <option value="127.0.0.1">nur lokal</option>
+      </select>
+    </div>
+    <div class="opt-group" style="flex-direction:row;align-items:center;gap:8px;padding-top:14px;">
+      <input type="checkbox" id="rpcCache" checked style="width:16px;height:16px;cursor:pointer;">
+      <span style="font-size:0.7rem;color:var(--muted);" title="Speichert die empfangenen Modellteile auf dieser Platte. Beim nächsten Start müssen sie nicht erneut über das Netz kommen.">Cache (-c)</span>
+    </div>
+  </div>
+  <div class="rpc-state" id="rpcState">Aus</div>
+  <div class="rpc-state error" id="rpcErr"></div>
+  <div class="rpc-btns">
+    <button class="btn-add" id="btnRpcStart" onclick="startRpc()">▶ Helfer starten</button>
+    <button class="btn-browse" id="btnRpcStop" onclick="stopRpc()" disabled>■ Stoppen</button>
+  </div>
+  <div class="cmd-preview" id="rpcHint" style="margin-top:12px;"></div>
+  <div class="sensor-grid">
+    <div class="sensor-card"><div class="sensor-label">GPU Last</div><div class="sensor-value" id="rsGpu">--</div></div>
+    <div class="sensor-card"><div class="sensor-label">GPU Power</div><div class="sensor-value" id="rsGpuP">--</div></div>
+    <div class="sensor-card"><div class="sensor-label" title="CPU + GPU + Neural Engine">Package</div><div class="sensor-value" id="rsPkg">--</div></div>
+    <div class="sensor-card"><div class="sensor-label" title="Thermal-Druck laut macOS: Nominal, Fair, Serious, Critical">Thermal</div><div class="sensor-value" id="rsTherm">--</div></div>
+    <div class="sensor-card"><div class="sensor-label" title="Von der GPU belegter Unified Memory">GPU Speicher</div><div class="sensor-value" id="rsGpuMem">--</div></div>
+    <div class="sensor-card"><div class="sensor-label">GPU Takt</div><div class="sensor-value" id="rsGpuMhz">--</div></div>
+    <div class="sensor-card"><div class="sensor-label" title="Noch verfügbarer Arbeitsspeicher">RAM frei</div><div class="sensor-value" id="rsRam">--</div></div>
+    <div class="sensor-card"><div class="sensor-label" title="Speicher des RPC-Helfer-Prozesses (Modellteile auf der GPU können hier fehlen – dann zeigt GPU Speicher mehr)">RAM Helfer</div><div class="sensor-value" id="rsRamRpc">--</div></div>
+  </div>
+  <div class="egpu-gpu">⚠ Kein Passwort, keine Verschlüsselung: Jeder im Netz darf Rechenaufträge schicken. Nur im vertrauenswürdigen Heimnetz verwenden. Auf dem Hauptrechner muss derselbe llama.cpp-Build laufen.</div>
   </div>
 </details>
 
@@ -1948,6 +2115,86 @@ function addLog(line) {
   log.scrollTop = log.scrollHeight;
 }
 
+// ── RPC-Helfer ───────────────────────────────────────────────
+let rpcRunning = false;
+const rpcEl = id => document.getElementById(id);
+async function refreshRpc() {
+  const q = new URLSearchParams({port: rpcEl('rpcPort').value, build: rpcEl('buildSel').value});
+  try {
+    const d = await (await fetch('/api/rpc/status?' + q)).json();
+    if (d.log_line) addLog(d.log_line);
+    renderRpc(d);
+  } catch {}
+}
+function renderRpc(d) {
+  rpcRunning = d.running;
+  const host = d.host === '127.0.0.1' ? '127.0.0.1' : (d.ip || 'IP-DIESES-MACS');
+  const addr = host + ':' + d.port;
+  const st = rpcEl('rpcState');
+  if (d.running) {
+    const n = d.clients.length;
+    st.className = 'rpc-state running';
+    st.textContent = 'Läuft · ' + addr + (d.external ? ' (extern gestartet)' : '') +
+      (n ? ' · verbunden mit ' + d.clients.join(', ') : ' · wartet auf Hauptrechner');
+    setSum('sumRpc', 'Läuft · :' + d.port + (n ? ' · verbunden' : ' · wartet'));
+  } else {
+    st.className = 'rpc-state';
+    st.textContent = d.available ? 'Aus' : 'ggml-rpc-server fehlt in diesem Build';
+    setSum('sumRpc', d.available ? 'aus' : 'Build ohne RPC');
+  }
+  rpcEl('btnRpcStart').disabled = d.running || !d.available;
+  rpcEl('btnRpcStop').disabled = !d.running;
+  rpcEl('rpcHint').textContent = 'Auf dem Hauptrechner:  llama-server -m MODELL --rpc ' + addr;
+}
+async function rpcCall(path, body) {
+  const err = rpcEl('rpcErr');
+  err.style.display = 'none';
+  try {
+    const d = await (await fetch(path, {method:'POST', headers:{'Content-Type':'application/json'},
+                                        body: JSON.stringify(body)})).json();
+    if (!d.ok) { err.textContent = d.error; err.style.display = 'block'; }
+  } catch (e) { err.textContent = 'Fehler: ' + e.message; err.style.display = 'block'; }
+  await new Promise(r => setTimeout(r, 1200));
+  refreshRpc(); loadRpcSensors();
+}
+function startRpc() {
+  rpcEl('btnRpcStart').disabled = true;
+  return rpcCall('/api/rpc/start', {build: rpcEl('buildSel').value, port: parseInt(rpcEl('rpcPort').value),
+                                    host: rpcEl('rpcHost').value, cache: rpcEl('rpcCache').checked});
+}
+function stopRpc() {
+  rpcEl('btnRpcStop').disabled = true;
+  return rpcCall('/api/rpc/stop', {port: parseInt(rpcEl('rpcPort').value)});
+}
+async function loadRpcSensors() {
+  try {
+    const d = await (await fetch('/api/sensors', {signal: AbortSignal.timeout(5000)})).json();
+    if (!d.ok) return;
+    const set = (id, txt, cls) => { const el = rpcEl(id); el.textContent = txt; el.className = 'sensor-value' + (cls ? ' ' + cls : ''); };
+    const g = d.gpu, pm = d.power, gb = mb => (mb / 1024).toFixed(1);
+    set('rsGpu', g && g.util != null ? g.util + ' %' : '--', g && g.util > 90 ? 'hot' : g && g.util != null && g.util < 20 ? 'cool' : '');
+    set('rsGpuMem', g && g.mem_used != null ? gb(g.mem_used) + ' GB' : '--');
+    if (pm) {
+      set('rsGpuP', pm.gpu_w != null ? pm.gpu_w.toFixed(1) + ' W' : '--', pm.gpu_w > 12 ? 'hot' : '');
+      set('rsPkg', pm.pkg_w != null ? pm.pkg_w.toFixed(1) + ' W' : '--', pm.pkg_w > 25 ? 'hot' : '');
+      const t = pm.thermal;
+      set('rsTherm', t || '--', t === 'Critical' || t === 'Heavy' ? 'hot' : t === 'Serious' || t === 'Fair' ? 'warm' : t === 'Nominal' ? 'cool' : '');
+      set('rsGpuMhz', pm.gpu_mhz ? pm.gpu_mhz + ' MHz' : '--');
+    } else {
+      ['rsGpuP','rsPkg','rsTherm','rsGpuMhz'].forEach(id => set(id, '--'));
+    }
+    if (d.ram_free != null && d.ram_total) {
+      const pct = Math.round(d.ram_free / d.ram_total * 100);
+      set('rsRam', gb(d.ram_free) + ' / ' + gb(d.ram_total) + ' GB', pct < 10 ? 'hot' : pct > 40 ? 'cool' : '');
+    } else set('rsRam', '--');
+    set('rsRamRpc', d.ram_rpc != null ? gb(d.ram_rpc) + ' GB' : '--');
+  } catch {}
+}
+rpcEl('secRpc').addEventListener('toggle', () => { if (rpcEl('secRpc').open) { refreshRpc(); loadRpcSensors(); } });
+rpcEl('buildSel').addEventListener('change', refreshRpc);
+setInterval(() => { if (rpcRunning || rpcEl('secRpc').open) { refreshRpc(); loadRpcSensors(); } }, 3000);
+refreshRpc();
+
 // ── GPU (Metal) ──────────────────────────────────────────────
 let gpuAvailable = true;
 let serverHost = '0.0.0.0';
@@ -2840,7 +3087,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
 
         if path == "/":
             body = (HTML_LAUNCHER.replace("__THREADS_BATCH__", str(CPU_PERF))
-                    .replace("__THREADS__", str(CPU_PERF)).encode())
+                    .replace("__THREADS__", str(CPU_PERF))
+                    .replace("__RPC_PORT__", str(RPC_PORT)).encode())
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", len(body))
@@ -2869,7 +3117,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not _is_origin_allowed(self):
                 self.send_json({"ok": False, "error": "Fremde Origin blockiert"}, 403)
                 return
-            from urllib.parse import parse_qs, urlparse
             req = parse_qs(urlparse(self.path).query).get("path", [""])[0].strip()
             home = os.path.expanduser("~")
             start = req or (models_dirs[0] if models_dirs else "") or home
@@ -2985,6 +3232,14 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/api/sensors":
             self.send_json(mac_sensors())
 
+        elif path == "/api/rpc/status":
+            q = parse_qs(urlparse(self.path).query)
+            try:
+                port = int(q.get("port", [rpc_state["port"]])[0])
+            except ValueError:
+                port = rpc_state["port"]
+            self.send_json(rpc_status(port, q.get("build", [""])[0]))
+
         elif path == "/api/gpu/status":
             mtl = metal_device()
             ram_total = _sysctl_int("hw.memsize")
@@ -3014,14 +3269,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.end_headers()
 
     def do_POST(self):
-        global server_process, SERVER_PORT, models_dirs, _current_model
+        global server_process, rpc_process, SERVER_PORT, models_dirs, _current_model
 
         if self.path.startswith("/api/"):
             if not _is_origin_allowed(self):
                 self.send_json({"ok": False, "error": "Fremde Origin blockiert"}, 403)
                 return
             ctype = self.headers.get("Content-Type", "")
-            if "application/json" not in ctype and self.path in ("/api/start", "/api/stop", "/api/dirs/add", "/api/dirs/remove"):
+            if "application/json" not in ctype and self.path in ("/api/start", "/api/stop", "/api/dirs/add", "/api/dirs/remove",
+                                                                  "/api/rpc/start", "/api/rpc/stop"):
                 self.send_json({"ok": False, "error": "Content-Type application/json erforderlich"}, 403)
                 return
 
@@ -3033,6 +3289,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/start":
+            if rpc_is_running():
+                self.send_json({"ok": False, "error": "Der RPC-Helfer läuft – erst im Bereich „RPC-Helfer“ stoppen. "
+                                                      "Dieser Mac ist entweder Hauptrechner oder Helfer."})
+                return
             build = _build_for(body.get("build", ""))
             server_bin = build["server"]
             with proc_lock:
@@ -3256,6 +3516,60 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.send_json({"ok": True})
 
+        elif self.path == "/api/rpc/start":
+            def fail(msg):
+                self.send_json({"ok": False, "error": msg})
+            build = _build_for(body.get("build", ""))
+            binary = _rpc_binary(build)
+            if not binary:
+                return fail("ggml-rpc-server fehlt in diesem Build – ein vollständiges llama.cpp-Release verwenden.")
+            try:
+                port = int(body.get("port", RPC_PORT))
+            except (TypeError, ValueError):
+                port = 0
+            if not 1024 <= port <= 65535:
+                return fail("Ungültiger Port (erlaubt: 1024–65535).")
+            host = "127.0.0.1" if body.get("host") == "127.0.0.1" else "0.0.0.0"
+            with proc_lock:
+                server_on = server_process is not None and server_process.poll() is None
+                rpc_on = rpc_process is not None and rpc_process.poll() is None
+            if server_on or foreign_llama_server(SERVER_PORT):
+                return fail("Der Server läuft – erst stoppen. Dieser Mac ist entweder Hauptrechner oder RPC-Helfer.")
+            if rpc_on:
+                return fail("Der RPC-Helfer läuft schon.")
+            if foreign_rpc_server(port):
+                return fail("Auf Port %d läuft schon ein RPC-Helfer (extern gestartet) – im Bereich stoppen." % port)
+            if port_in_use(port):
+                return fail("Port %d ist belegt – anderen Port wählen." % port)
+            cmd = [binary, "-H", host, "-p", str(port)] + (["-c"] if body.get("cache", True) else [])
+            _note("RPC-Helfer: " + build["name"] + (" (" + build["version"] + ")" if build["version"] else "")
+                  + " → " + host + ":" + str(port))
+            try:
+                with proc_lock:
+                    rpc_process = subprocess.Popen(
+                        cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                        cwd=build["root"] if os.path.isdir(build["root"]) else None)
+                rpc_state.update(port=port, host=host)
+                threading.Thread(target=_drain_rpc, args=(rpc_process,), daemon=True).start()
+                self.send_json({"ok": True})
+            except Exception as e:
+                self.send_json({"ok": False, "error": str(e)}, 500)
+
+        elif self.path == "/api/rpc/stop":
+            with proc_lock:
+                _stop_process(rpc_process)
+            try:
+                port = int(body.get("port", rpc_state["port"]))
+            except (TypeError, ValueError):
+                port = rpc_state["port"]
+            foreign = foreign_rpc_server(port)
+            if foreign and not stop_foreign(foreign["pid"]):
+                self.send_json({"ok": False, "error": "Externer RPC-Helfer (PID %d) konnte nicht beendet werden"
+                                                      % foreign["pid"]})
+                return
+            _note("RPC-Helfer gestoppt.")
+            self.send_json({"ok": True})
+
         elif self.path == "/api/model-info":
             path = body.get("path", "")
             if not path.endswith(".gguf") or not os.path.isfile(path):
@@ -3394,6 +3708,7 @@ def main():
     except KeyboardInterrupt:
         print("\nBeende...")
         _stop_process(server_process)
+        _stop_process(rpc_process)
         httpd.server_close()
 
 if __name__ == "__main__":
