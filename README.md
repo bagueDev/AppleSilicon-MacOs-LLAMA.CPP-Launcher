@@ -8,7 +8,7 @@
 ![LLAMA.cpp](https://img.shields.io/badge/LLAMA.cpp-Metal-orange?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.10+-blue?style=flat-square)
 ![License](https://img.shields.io/badge/License-MIT-green?style=flat-square)
-![v2.2.0-arm](https://img.shields.io/badge/Version-2.2.0--arm-green?style=flat-square)
+![v2.3.0-arm](https://img.shields.io/badge/Version-2.3.0--arm-green?style=flat-square)
 
 **Web-Launcher für llama.cpp auf Apple Silicon – nie wieder 30 Flags von Hand tippen**
 
