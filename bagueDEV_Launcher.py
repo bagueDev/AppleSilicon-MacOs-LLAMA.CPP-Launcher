@@ -241,6 +241,35 @@ def _stop_process(proc, timeout=5):
             proc.wait()
 
 
+# Flags, mit denen llama-server Anfragen an MCP-Server weiterreicht bzw. Tools ausführt
+TOOL_FLAGS = ("--webui-mcp-proxy", "--ui-mcp-proxy", "--agent", "--tools")
+PRIVATE_URL_FLAG = "--ui-mcp-proxy-allow-private-urls"
+_help_cache = {}
+
+
+def _server_help(server):
+    try:
+        key = (server, os.stat(server).st_mtime)
+        if key not in _help_cache:
+            r = subprocess.run([server, "--help"], capture_output=True, text=True, errors="replace", timeout=30)
+            _help_cache[key] = r.stdout + r.stderr
+        return _help_cache[key]
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def lock_down_tools(cmd):
+    """Mit MCP-Proxy oder Tools nur lokal lauschen (neue Builds starten sonst gar nicht).
+    Steht am Ende, weil bei llama-server die letzte Angabe gewinnt."""
+    if not any(arg.split("=")[0] in TOOL_FLAGS for arg in cmd):
+        return cmd
+    cmd = cmd + ["--host", "127.0.0.1"]
+    # neuere Builds lassen den Proxy sonst nicht an MCP-Server auf diesem Rechner (V.I.N.C.E.N.T.)
+    if PRIVATE_URL_FLAG in _server_help(cmd[0]):
+        cmd += [PRIVATE_URL_FLAG]
+    return cmd
+
+
 def foreign_llama_server(port):
     """llama-server auf dem Port, der nicht von diesem Launcher gestartet wurde (z. B. verwaist, weil
     der Launcher hart beendet wurde): {'pid': …, 'model': 'datei.gguf'} oder None."""
@@ -1993,7 +2022,7 @@ function updatePreview() {
   const mt = document.getElementById('maxTokens').value;
   const fa = ' --flash-attn ' + document.getElementById('flashAttn').value +
     ' --cors-origins http://localhost:' + (location.port || 80);
-  const mcp = document.getElementById('mcpProxy').checked ? ' --webui-mcp-proxy' : '';
+  const mcp = document.getElementById('mcpProxy').checked ? ' --webui-mcp-proxy --host 127.0.0.1 (nur dieser Rechner)' : '';
   const reasoning = ' --reasoning-format ' + document.getElementById('reasoning').value;
   const ct = document.querySelector('input[name="chatTemplate"]:checked');
   const ctFlag = ct && ct.value === 'qwen' ? ' --chat-template-file qwen_fixed.jinja' : ct && ct.value === 'gemma' ? ' --chat-template-file gemma_fixed.jinja' : ct && ct.value === 'gptoss' ? ' --chat-template-file gptoss_fixed.jinja' : '';
@@ -3673,8 +3702,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if not os.path.isfile(server_bin):
                 self.send_json({"ok": False, "error": "llama-server nicht gefunden: " + server_bin}, 500)
                 return
+            requested = len(cmd)
+            cmd = lock_down_tools(cmd)
             log_pending.clear()
             log_buffer.clear()
+            if len(cmd) != requested:
+                _note("MCP-Proxy/Tools aktiv → llama-server nur auf diesem Rechner erreichbar (kein LAN/iPad).")
             _note("llama.cpp: " + build["name"] + (" (" + build["version"] + ")" if build["version"] else ""))
             _bv = re.match(r"b(\d+)", build["version"] or "")
             if (arch or "").startswith("inkling") and _bv and int(_bv.group(1)) < 12849:

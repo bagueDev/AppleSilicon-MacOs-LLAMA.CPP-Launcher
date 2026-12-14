@@ -220,7 +220,9 @@ So hängt beides zusammen:
 
 1. V.I.N.C.E.N.T. nach der Anleitung dort installieren und starten. Er läuft auf `http://127.0.0.1:8000/mcp`.
 2. Im Launcher den Haken **MCP Proxy** setzen. `llama-server` startet dann mit `--webui-mcp-proxy`.
-3. In der llama.cpp-WebUI (`http://localhost:8080`) den MCP-Server mit dieser Adresse eintragen.
+3. In der llama.cpp-WebUI (`http://localhost:8080`) den MCP-Server mit dieser Adresse eintragen und dabei **„Use llama-server proxy“** einschalten.
+
+Solange MCP Proxy aktiv ist, ist `llama-server` **nur auf diesem Rechner** erreichbar, nicht im Netzwerk (iPad, anderer PC). Ohne diese Einschränkung startet llama.cpp mit dem Proxy nicht.
 
 V.I.N.C.E.N.T. ist optional. Der Launcher läuft auch ohne ihn und bleibt bei „nur Standardbibliothek“. Die Abhängigkeiten (`pip install -r requirements.txt`) braucht nur der MCP-Server.
 
