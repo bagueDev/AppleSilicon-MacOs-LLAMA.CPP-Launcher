@@ -27,7 +27,12 @@ from urllib.parse import parse_qs, urlparse
 
 # ── Konfiguration aus config.json ────────────────────────────
 LAUNCHER_DIR = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.join(LAUNCHER_DIR, "config.json")
+# Als Mac-App (siehe app/) setzt die Hülle diese Variablen; ohne sie bleibt alles neben dem Skript.
+APP_MODE = os.environ.get("BAGUEDEV_APP") == "1"
+DATA_DIR = os.environ.get("BAGUEDEV_DATA_DIR") or LAUNCHER_DIR
+BUNDLED_LLAMA = os.environ.get("BAGUEDEV_BUNDLED_LLAMA", "")   # llama-server in der App
+BUILDS_DIR = os.path.join(DATA_DIR, "builds")                  # eigene llama.cpp-Releases
+CONFIG_PATH = os.path.join(DATA_DIR, "config.json")
 
 def _load_config():
     # macOS-ARM-Defaults: llama.cpp in ~/llama.cpp
@@ -51,7 +56,11 @@ def _load_config():
         print(f"⚠️  config.json fehlerhaft, nutze Standardpfade: {e}")
     return defaults
 
+if APP_MODE:
+    os.makedirs(BUILDS_DIR, exist_ok=True)
 _cfg = _load_config()
+if os.environ.get("BAGUEDEV_PORT"):
+    _cfg["launcher_port"] = int(os.environ["BAGUEDEV_PORT"])
 LLAMA_CPP_DIR = os.path.expanduser(_cfg["llama_cpp_dir"])
 VERSION = "2.3.1-arm"
 LLAMA_SERVER = os.path.expanduser(_cfg["llama_server"])
@@ -60,7 +69,20 @@ LLAMA_SERVER = os.path.expanduser(_cfg["llama_server"])
 def _find_builds():
     """llama.cpp-Builds: der aus config.json plus ~/llama.cpp-new, falls vorhanden.
     In config.json lässt sich die Liste mit "llama_builds": {"Name": "/pfad/llama-server"} ersetzen."""
-    if isinstance(_cfg.get("llama_builds"), dict) and _cfg["llama_builds"]:
+    if APP_MODE:
+        # eingebauter Build zuerst, dann eigene Einträge aus config.json und der builds-Ordner
+        items = [("Eingebaut", BUNDLED_LLAMA)] if BUNDLED_LLAMA else []
+        if isinstance(_cfg.get("llama_builds"), dict):
+            items += [(k, os.path.expanduser(v)) for k, v in _cfg["llama_builds"].items()]
+        try:
+            names = sorted(os.listdir(BUILDS_DIR), reverse=True)
+        except OSError:
+            names = []
+        for name in names:
+            cand = os.path.join(BUILDS_DIR, name, "llama-server")
+            if os.path.isfile(cand):
+                items.append((name, cand))
+    elif isinstance(_cfg.get("llama_builds"), dict) and _cfg["llama_builds"]:
         items = [(k, os.path.expanduser(v)) for k, v in _cfg["llama_builds"].items()]
     else:
         items = [("Stabil", LLAMA_SERVER)]
@@ -118,12 +140,17 @@ def _write_initial_config():
         "launcher_port": _cfg["launcher_port"],
         "server_port": _cfg["server_port"],
     }
+    if APP_MODE:
+        # Pfade in die App hinein würden beim Verschieben oder Aktualisieren ungültig
+        del cfg["llama_builds"]
+        del cfg["launcher_port"]
     try:
         with open(CONFIG_PATH, "x") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
             f.write("\n")
         print(f"ℹ️  config.json angelegt: {CONFIG_PATH}")
-        print("   Dort stehen llama.cpp-Builds, Modellordner und Ports – Änderungen gelten nach Neustart.")
+        print("   Dort stehen " + ("Modellordner und Server-Einstellungen" if APP_MODE else
+                                 "llama.cpp-Builds, Modellordner und Ports") + " – Änderungen gelten nach Neustart.")
     except OSError as e:
         print(f"⚠️  config.json konnte nicht angelegt werden: {e}")
 
@@ -871,8 +898,34 @@ for _d in DEFAULT_MODELS:
         models_dirs.append(_d)
     else:
         print(f"⚠️  Modellverzeichnis nicht gefunden (übersprungen): {_d}")
+
+
+def _save_models_dirs(add=None, remove=None):
+    """In der App: Änderungen an den Modellordnern in config.json merken (es gibt keine Datei neben
+    dem Skript). Nur das Hinzugefügte/Entfernte wird geändert, damit ein gerade nicht angestecktes
+    Laufwerk nicht aus der Liste verschwindet."""
+    if not APP_MODE:
+        return
+    full = lambda d: os.path.abspath(os.path.expanduser(d))
+    try:
+        with open(CONFIG_PATH) as f:
+            cfg = json.load(f)
+        dirs = cfg.get("models_dir", [])
+        dirs = dirs if isinstance(dirs, list) else [dirs]
+        if remove:
+            dirs = [d for d in dirs if full(d) != full(remove)]
+        if add and full(add) not in map(full, dirs):
+            dirs.append(_tilde(full(add)))
+        cfg["models_dir"] = dirs
+        with open(CONFIG_PATH, "w") as f:
+            json.dump(cfg, f, indent=2, ensure_ascii=False)
+            f.write("\n")
+    except (OSError, ValueError) as e:
+        _note("Modellordner konnten nicht gespeichert werden: " + str(e))
+
+
 if not models_dirs:
-    models_dirs = [os.path.join(LAUNCHER_DIR, "models")]
+    models_dirs = [os.path.join(DATA_DIR, "models")]
 
 # ── macOS-Sprachausgabe (say) – offline, ohne Zusatzinstallation ──
 # Effekt-/Spaßstimmen von macOS ausblenden, nur normale Sprecher anbieten
@@ -1216,7 +1269,7 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
   <div class="dir-list" id="dirList"></div>
   <div class="dir-add-row">
     <input class="dir-input" id="dirInput" placeholder="/Pfad/zu/gguf/Ordner" />
-    <button class="btn-browse" onclick="openBrowse(document.getElementById('dirInput').value.trim())">&#128193; Durchsuchen</button>
+    <button class="btn-browse" onclick="pickModelDir()">&#128193; Durchsuchen</button>
     <button class="btn-add" onclick="addDir()">+ Hinzufügen</button>
   </div>
   </div>
@@ -1643,6 +1696,17 @@ function setDraft(path, auto) {
 
 function closeBrowse() {
   document.getElementById('browseOverlay').classList.remove('open');
+}
+
+// In der Mac-App öffnet "Durchsuchen" den Ordner-Dialog von macOS, im Browser den eigenen
+function pickModelDir() {
+  const native = window.webkit?.messageHandlers?.pickFolder;
+  if (native) native.postMessage('');
+  else openBrowse(document.getElementById('dirInput').value.trim());
+}
+function nativeFolderPicked(path) {
+  document.getElementById('dirInput').value = path;
+  addDir();
 }
 
 function selectBrowse() {
@@ -3151,7 +3215,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/":
             body = (HTML_LAUNCHER.replace("__THREADS_BATCH__", str(CPU_PERF))
                     .replace("__THREADS__", str(CPU_PERF))
-                    .replace("__RPC_PORT__", str(RPC_PORT)).encode())
+                    .replace("__RPC_PORT__", str(RPC_PORT)))
+            if APP_MODE:
+                body = body.replace("<code>./setup_sensors.sh</code>",
+                                    "<code>sh \"%s\"</code> im Terminal" % os.path.join(LAUNCHER_DIR, "setup_sensors.sh"))
+            body = body.encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html; charset=utf-8")
             self.send_header("Content-Length", len(body))
@@ -3295,6 +3363,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         elif path == "/api/sensors":
             self.send_json(mac_sensors())
 
+        elif path == "/api/app/busy":
+            server = server_process is not None and server_process.poll() is None
+            rpc = rpc_process is not None and rpc_process.poll() is None
+            self.send_json({"server": server, "model": _current_model if server else "", "rpc": rpc})
+
         elif path == "/api/rpc/status":
             q = parse_qs(urlparse(self.path).query)
             try:
@@ -3319,6 +3392,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_json(mac_voices())
 
         elif path == "/api/builds":
+            if APP_MODE:
+                global BUILDS
+                BUILDS = _find_builds()      # neu abgelegte Releases ohne Neustart anzeigen
             self.send_json([{"name": b["name"], "version": b["version"]} for b in BUILDS])
 
         elif path == "/api/logs":
@@ -3534,7 +3610,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 if not _best_dir and models_dirs:
                     _best_dir = models_dirs[0]
                 models_dir = _best_dir
-                preset_path = os.path.join(LAUNCHER_DIR, "modelfile.ini")
+                preset_path = os.path.join(DATA_DIR, "modelfile.ini")
                 _generate_modelfile_ini(preset_path, models_dir, body)
                 cmd += ["--models-preset", preset_path]
             if not os.path.isfile(server_bin):
@@ -3701,12 +3777,18 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             if path not in models_dirs:
                 models_dirs.append(path)
+                _save_models_dirs(add=path)
+                # Platzhalter vom ersten Start verschwindet, sobald es einen echten Ordner gibt
+                placeholder = os.path.join(DATA_DIR, "models")
+                if APP_MODE and path != placeholder and placeholder in models_dirs and not os.path.isdir(placeholder):
+                    models_dirs.remove(placeholder)
             self.send_json({"ok": True, "dirs": models_dirs})
 
         elif self.path == "/api/dirs/remove":
             path = body.get("path", "")
             if path in models_dirs and len(models_dirs) > 1:
                 models_dirs.remove(path)
+                _save_models_dirs(remove=path)
             self.send_json({"ok": True, "dirs": models_dirs})
 
         elif self.path == "/api/tts":
@@ -3764,7 +3846,19 @@ def main():
         time.sleep(0.8)
         webbrowser.open(f"http://localhost:{LAUNCHER_PORT}")
 
-    threading.Thread(target=open_browser, daemon=True).start()
+    if APP_MODE:
+        parent = int(os.environ.get("BAGUEDEV_PARENT_PID", "0"))
+
+        def watch_parent():
+            # App abgestürzt oder "Sofort beenden": wie Ctrl+C aufräumen, damit nichts verwaist
+            while os.getppid() == parent:
+                time.sleep(1)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+        if parent:
+            threading.Thread(target=watch_parent, daemon=True).start()
+    else:
+        threading.Thread(target=open_browser, daemon=True).start()
 
     try:
         httpd.serve_forever()

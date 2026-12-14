@@ -20,3 +20,9 @@ screenshots/*
 !screenshots/chat.png
 !screenshots/icon.png
 !screenshots/rpc-helfer.png
+!app/
+app/*
+!app/main.swift
+!app/build_app.sh
+!app/icon.svg
+!app/icon-1024.png

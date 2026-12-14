@@ -85,6 +85,28 @@ Läuft der Server, zeigt die Leiste unten grün „Laeuft“ mit Port und Modell
 
 <p align="center"><img src="screenshots/chat.png" alt="bagueDev Chat mit gestreamter Antwort, Token-Monitor und Sensoren in der Seitenleiste" width="900"></p>
 
+## Als Mac-App
+
+Statt im Terminal und Browser läuft der Launcher auch als **bagueDev Launcher.app** mit eigenem Fenster. Python und llama.cpp stecken in der App, installiert werden muss nichts.
+
+**Selbst bauen** (auf einem Apple-Silicon-Mac mit Command Line Tools, `xcode-select --install`):
+
+```bash
+./app/build_app.sh
+```
+
+Das Skript lädt ein eigenständiges Python ([python-build-standalone](https://github.com/astral-sh/python-build-standalone)) und llama.cpp, prüft beide per SHA-256 und legt App und `.dmg` in `dist/` ab.
+
+**Erster Start:** Die App ist nur ad hoc signiert (kein Apple-Entwicklerkonto). Eine heruntergeladene Fassung blockiert macOS deshalb beim ersten Öffnen. Freigeben unter **Systemeinstellungen → Datenschutz & Sicherheit → „Dennoch öffnen“**.
+
+**Was die App anders macht:**
+
+- **Fenster schließen oder Cmd+Q beendet alles**, auch `llama-server` und den RPC-Helfer. Läuft noch etwas, fragt sie vorher nach.
+- **Kein Ruhezustand**, solange Modell oder Helfer laufen (ein zugeklapptes MacBook schläft trotzdem).
+- **„Durchsuchen“** öffnet den Ordner-Dialog von macOS, hinzugefügte Modellordner bleiben gespeichert.
+- Einstellungen und Log liegen in `~/Library/Application Support/bagueDev Launcher/`.
+- **Andere llama.cpp-Versionen testen:** Release-Ordner nach `builds/` in diesem Verzeichnis legen (Menü „llama.cpp-Builds-Ordner öffnen“), dann den Launcher neu laden (Cmd+R). Blockiert macOS einen selbst geladenen Build: `xattr -dr com.apple.quarantine <Ordner>` (nur bei Dateien aus vertrauenswürdiger Quelle).
+
 ## Konfiguration (`config.json`)
 
 | Schlüssel | Bedeutung | Standard |
