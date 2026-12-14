@@ -62,7 +62,7 @@ _cfg = _load_config()
 if os.environ.get("BAGUEDEV_PORT"):
     _cfg["launcher_port"] = int(os.environ["BAGUEDEV_PORT"])
 LLAMA_CPP_DIR = os.path.expanduser(_cfg["llama_cpp_dir"])
-VERSION = "2.3.1-arm"
+VERSION = "2.4.0-arm"
 LLAMA_SERVER = os.path.expanduser(_cfg["llama_server"])
 
 
