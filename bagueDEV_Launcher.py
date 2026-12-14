@@ -1799,7 +1799,8 @@ async function loadModels() {
           '<div class="model-dir">' + m.dir + '</div>' +
         '</div>' +
         '<div class="model-size">' + m.size + '</div>';
-      el.onclick = () => selectModel(m, el);
+      el.onclick = () => { selectModel(m, el); saveSettings(); };
+      el._model = m;
       list.appendChild(el);
     });
   } catch(e) {
@@ -2370,6 +2371,7 @@ loadBuilds().then(updateSummaries);
 fetch('/api/status').then(r => r.json()).then(d => {
   if (!d.running) return;
   setStatus('running', 'Laeuft · Port ' + d.port + ' · ' + d.model);
+  document.getElementById('btnStart').disabled = true;
   document.getElementById('btnStop').disabled = false;
   document.getElementById('btnChat').disabled = false;
   document.getElementById('btnLlama').disabled = false;
@@ -2387,8 +2389,63 @@ function openLlama() {
   window.open('http://localhost:' + port, '_blank');
 }
 
+// ── Eingaben merken: sonst wären sie nach "Chat -> Launcher" wieder auf Standard ──
+const SETTINGS_KEY = 'launcher:settings';
+let settingsReady = false;   // erst nach dem Wiederherstellen speichern, sonst gewinnen die Standardwerte
+let savedModelPath = null;
+function settingFields() {
+  // Build und Ordner-Eingabe werden anderswo behandelt
+  const skip = ['dirInput', 'buildSel', 'modelDraftSelect'];
+  return [...document.querySelectorAll('input[id], select[id]')].filter(e => !skip.includes(e.id));
+}
+function isToggle(e) { return e.type === 'checkbox' || e.type === 'radio'; }
+function saveSettings() {
+  if (!settingsReady) return;
+  const fields = {};
+  settingFields().forEach(e => { fields[e.id] = isToggle(e) ? e.checked : e.value; });
+  if (selectedModel) savedModelPath = selectedModel.path;
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({fields, draftAuto, model: savedModelPath}));
+}
+function applySettings(fields) {
+  const set = () => settingFields().forEach(e => {
+    if (!(e.id in fields)) return;
+    if (isToggle(e)) e.checked = fields[e.id]; else e.value = fields[e.id];
+  });
+  set();
+  // abhängige Anzeigen nachziehen; danach erneut setzen, falls ein Handler Werte überschrieben hat
+  settingFields().forEach(e => { if (e.id in fields && (e.type !== 'radio' || e.checked)) e.dispatchEvent(new Event('change', {bubbles: true})); });
+  set();
+}
+async function restoreSettings() {
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem(SETTINGS_KEY)); } catch {}
+  await loadModels();
+  if (saved && saved.fields) {
+    savedModelPath = saved.model;
+    applySettings(saved.fields);
+    const el = [...document.querySelectorAll('.model-item')].find(i => i._model && i._model.path === saved.model);
+    if (el) {
+      el.classList.add('selected');
+      selectedModel = el._model;
+      document.getElementById('btnStart').disabled = lastServerState === 'running';
+      await loadModelInfo(selectedModel);
+    }
+    if (saved.fields.modelDraft) setDraft(saved.fields.modelDraft, saved.draftAuto);
+    applySettings(saved.fields);
+    updatePreview();
+    updateSummaries();
+    scheduleFitCheck(300);
+    // die Handler oben geben "Starten" wieder frei, auch wenn das Modell schon läuft
+    if (lastServerState === 'running') document.getElementById('btnStart').disabled = true;
+  }
+  settingsReady = true;
+}
+document.addEventListener('input', saveSettings);
+document.addEventListener('change', saveSettings);
+window.addEventListener('pagehide', saveSettings);   // auch Werte, die ohne Eingabe gesetzt wurden
+
 loadDirs();
-loadModels();
+restoreSettings();
 
 function showAbout() { document.getElementById('aboutOverlay').classList.add('show'); }
 function hideAbout() { document.getElementById('aboutOverlay').classList.remove('show'); }
