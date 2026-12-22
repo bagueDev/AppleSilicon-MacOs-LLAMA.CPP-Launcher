@@ -59,7 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNa
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: min(1280, screen.width), height: min(900, screen.height - 30)),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable],
                           backing: .buffered, defer: false)
-        window.title = "bagueDev Community Launcher"
+        let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+        window.title = version.isEmpty ? "bagueDev Community Launcher" : "bagueDev Community Launcher \(version)"
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = web
         window.minSize = NSSize(width: min(1150, screen.width), height: 600)   // Chat mit Seitenleiste

@@ -62,7 +62,7 @@ _cfg = _load_config()
 if os.environ.get("BAGUEDEV_PORT"):
     _cfg["launcher_port"] = int(os.environ["BAGUEDEV_PORT"])
 LLAMA_CPP_DIR = os.path.expanduser(_cfg["llama_cpp_dir"])
-VERSION = "2.4.1-arm"
+VERSION = "2.4.2-arm"
 LLAMA_SERVER = os.path.expanduser(_cfg["llama_server"])
 
 
@@ -1018,7 +1018,7 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
 <html lang="de">
 <head>
 <meta charset="UTF-8">
-<title>bagueDev Community Launcher for macOS ARM</title>
+<title>bagueDev Community Launcher for macOS ARM v__VERSION__</title>
 <link rel="icon" type="image/png" href="/favicon.png?v=2">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png?v=2">
 
@@ -1228,7 +1228,7 @@ HTML_LAUNCHER = r"""<!DOCTYPE html>
 <div style="display:flex;align-items:flex-start;gap:16px;width:100%;max-width:640px;">
   <div style="flex:1;">
     <h1>bagueDev Community Launcher</h1>
-    <div class="sub">llama.cpp · Metal · Apple Silicon · macOS ARM Edition</div>
+    <div class="sub">llama.cpp · Metal · Apple Silicon · macOS ARM Edition · v__VERSION__</div>
   </div>
   <button class="btn-about" onclick="showAbout()" title="About">ℹ</button>
 </div>
@@ -2485,7 +2485,7 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape') hideAbout();
   <div class="modal">
     <button class="modal-close" onclick="hideAbout()">✕</button>
     <div class="modal-title">bagueDev Community Launcher for macOS ARM</div>
-    <div class="modal-sub">Developed by bagueDev</div>
+    <div class="modal-sub">Version __VERSION__ · Developed by bagueDev</div>
     <div class="modal-links">
       <a href="https://github.com/bagueDev" target="_blank" rel="noopener">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z"/></svg>
@@ -3301,7 +3301,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if path == "/":
             body = (HTML_LAUNCHER.replace("__THREADS_BATCH__", str(CPU_PERF))
                     .replace("__THREADS__", str(CPU_PERF))
-                    .replace("__RPC_PORT__", str(RPC_PORT)))
+                    .replace("__RPC_PORT__", str(RPC_PORT))
+                    .replace("__VERSION__", VERSION))
             if APP_MODE:
                 body = body.replace("<code>./setup_sensors.sh</code>",
                                     "<code>sh \"%s\"</code> im Terminal" % os.path.join(LAUNCHER_DIR, "setup_sensors.sh"))
